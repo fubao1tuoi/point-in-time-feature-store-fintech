@@ -82,6 +82,17 @@ derby.log
 docker/volumes/
 volumes/
 
+# Terraform local state and environment-specific values
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfplan
+infra/terraform/terraform-plan-review*.txt
+infra/terraform/backend.dev.hcl
+infra/terraform/dev.auto.tfvars
+infra/terraform/crash.log
+infra/terraform/crash.*.log
+
 # Build and packaging
 build/
 dist/

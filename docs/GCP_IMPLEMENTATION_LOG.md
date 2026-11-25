@@ -1,0 +1,558 @@
+# GCP Implementation Log — Point-in-Time Correct Feature Store
+
+## 1. Phạm vi
+
+Tài liệu này ghi lại phần triển khai Google Cloud bắt đầu từ Tuần 3, sau khi 9 mốc local của
+Tuần 2 đã hoàn thành. Nó tập trung vào:
+
+- đã làm gì;
+- tại sao cần làm;
+- đã kiểm tra bằng cách nào;
+- lỗi gặp phải và cách xử lý;
+- giới hạn hiện tại;
+- bước tiếp theo.
+
+File này đồng thời là **implementation log và checklist nguồn** của giai đoạn cloud. Quy ước:
+
+- `[x]`: đã có bằng chứng chạy thật hoặc validation thành công;
+- `[ ]`: chưa hoàn thành, không được tick chỉ vì đã viết kế hoạch hoặc code nháp;
+- sau khi hoàn thành task, tick ngay tại đây và cập nhật phần giải thích/bằng chứng tương ứng;
+- [`GCP_PROJECT_PROGRESS.md`](../GCP_PROJECT_PROGRESS.md) là bản tổng quan ngắn và phải đồng bộ
+  với file này;
+- kế hoạch dài hạn nằm tại [`GCP_DEPLOYMENT_PLAN.md`](./GCP_DEPLOYMENT_PLAN.md).
+
+Bản giải thích Tuần 3 theo trình tự, dành để đọc lại hoặc trình bày, nằm tại
+[`GCP_WEEK3_EXPLAINED.md`](./GCP_WEEK3_EXPLAINED.md).
+
+## 2. Checklist triển khai cloud
+
+### Tuần 3 — Cloud foundation và Infrastructure as Code
+
+#### 3.1. Project, billing và cấu hình
+
+- [x] Tạo GCP project và liên kết billing account.
+- [x] Tạo budget alert và chốt region `asia-southeast1`.
+- [x] Cấu hình `gcloud` đúng account/project/region.
+- [x] Tạo và validate cloud configuration không chứa secret.
+- [x] Chuẩn hóa runtime paths và structured JSON logging.
+
+#### 3.2. Container hóa
+
+- [x] Viết multi-stage Dockerfile cho Linux amd64.
+- [x] Tách runtime image và test image.
+- [x] Chạy container bằng non-root UID/GID `10001:10001`.
+- [x] Chạy full tests và Ruff trong Docker.
+- [x] Chạy future-event invariance demo trong Docker.
+
+#### 3.3. GCP foundation
+
+- [x] Bật các Google Cloud APIs cần thiết.
+- [x] Tạo private GCS data bucket, versioning, soft delete và lifecycle rules.
+- [x] Tạo Artifact Registry với immutable tags.
+- [x] Tạo runtime service account theo nguyên tắc quyền tối thiểu.
+- [x] Tạo builder service account theo nguyên tắc quyền tối thiểu.
+- [x] Build và publish image bằng Cloud Build ID.
+- [ ] Build và publish image bằng Git commit SHA.
+
+#### 3.4. Cloud Run smoke tests
+
+- [x] Tạo và chạy Cloud Run PIT smoke job.
+- [x] Xác nhận future-event invariance pass trên Cloud Run.
+- [x] Xác nhận Cloud Run ghi/đọc được GCS mount.
+- [x] Dọn temporary object và temporary smoke job.
+
+#### 3.5. Terraform
+
+- [x] Khai báo APIs, storage, Artifact Registry, service accounts, IAM và Cloud Run Job.
+- [x] Thêm các cơ chế bảo vệ tài nguyên quan trọng khỏi bị xóa ngoài ý muốn.
+- [x] Tạo example backend/tfvars và import script.
+- [x] Chạy `terraform fmt` thành công.
+- [x] Chạy `terraform validate` thành công.
+- [x] Tạo private remote-state bucket riêng và bật versioning.
+- [x] Thiết lập Application Default Credentials cho Terraform.
+- [x] Khởi tạo GCS backend.
+- [x] Import tài nguyên GCP hiện có vào Terraform state.
+- [x] Chạy `terraform plan` và xác nhận không có destroy/replace ngoài ý muốn.
+- [x] Xử lý configuration drift và đạt plan ổn định.
+
+#### 3.6. Full-data cloud feasibility
+
+- [ ] Upload raw IEEE-CIS vào private GCS prefix.
+- [ ] Kiểm tra kích thước và checksum raw inputs trên cloud.
+- [ ] Chạy Bronze/Silver với dữ liệu thật trên Cloud Run.
+- [ ] Chạy full PIT feature materialization trên Cloud Run.
+- [ ] Ghi runtime, memory, bytes read/write và chi phí ước tính.
+- [ ] Chốt Cloud Run go/no-go cho workload nặng.
+
+### Tuần 4 — Daily pipeline và backfill an toàn
+
+- [ ] Thiết kế run-scoped immutable output prefixes.
+- [ ] Thêm staging/published/failed manifests và catalog pointer.
+- [ ] Hoàn thiện daily incremental contract theo `processing_date`.
+- [ ] Hoàn thiện idempotent rerun contract.
+- [ ] Hoàn thiện backfill, validation, publish và rollback contract.
+- [ ] Tạo các Cloud Run Jobs nghiệp vụ.
+- [ ] Điều phối pipeline bằng Workflows.
+- [ ] Kích hoạt hàng ngày bằng Cloud Scheduler.
+
+### Tuần 5 — Serving, monitoring và demo
+
+- [ ] Tạo BigQuery dataset và các bảng phục vụ demo.
+- [ ] Tạo dashboard và alert cho pipeline.
+- [ ] So sánh checksum, row count và PIT features giữa local/cloud.
+- [ ] Demo daily run, future invariance, backfill và failed-run isolation.
+- [ ] Hoàn thiện runbook, cost report và tài liệu báo cáo.
+
+## 3. Điểm xuất phát sau Tuần 2
+
+Sau Tuần 2, project đã có pipeline chạy local từ raw data tới Bronze, Silver, PIT features,
+offline store, training dataset, CatBoost baseline, hardening tests và tài liệu. Tuy nhiên code
+vẫn chủ yếu chạy trên Windows local và outputs nằm trên local filesystem.
+
+Mục tiêu cloud không phải viết lại toàn bộ pipeline. Mục tiêu là:
+
+```text
+Giữ logic Python/DuckDB hiện có
+→ đóng gói môi trường chạy nhất quán
+→ đưa storage và compute lên GCP
+→ giữ PIT correctness, reproducibility và safe backfill
+```
+
+## 4. Project, billing và region
+
+### 4.1. Việc đã làm
+
+- Tạo project `pit-feature-store-dev` trong organization hiện có.
+- Liên kết billing account.
+- Tạo monthly budget 200.000 VND và các ngưỡng email cảnh báo.
+- Chọn `asia-southeast1` làm region chính.
+- Cấu hình `gcloud` dùng đúng account và project.
+
+### 4.2. Tại sao cần làm trước compute?
+
+Budget alert không tự dừng tài nguyên, nhưng giúp phát hiện chi phí tăng bất thường. Region được
+chốt sớm để bucket, Artifact Registry, Cloud Run và BigQuery không bị đặt khác vùng, tránh latency
+và network transfer không cần thiết.
+
+### 4.3. Kiểm chứng
+
+```text
+Project: PIT Feature Store
+Project ID: pit-feature-store-dev
+Lifecycle: ACTIVE
+Billing enabled: true
+Cloud Run region: asia-southeast1
+```
+
+## 5. Cloud configuration và structured logging
+
+### 5.1. Vấn đề cần giải quyết
+
+Local sử dụng Windows path, trong khi Cloud Run container dùng Linux path:
+
+```text
+Local: D:\AITC VinUni\Fintech project\data
+Cloud: /mnt/pit-data
+```
+
+Ngoài path, project/region/bucket/job names cũng không nên viết cứng trong pipeline code.
+
+### 5.2. Implementation
+
+- `configs/cloud/dev.yaml`: non-secret cloud contract.
+- `cloud_configuration.py`: expand environment variables và validate names/paths.
+- `structured_logging.py`: one-line JSON logs phù hợp Cloud Logging.
+- `validate_cloud_config.py`: CLI kiểm tra effective configuration.
+
+Các runtime paths luôn là `PurePosixPath`. Việc này sửa lỗi Windows từng biến
+`/mnt/pit-data` thành `\mnt\pit-data` khi validate trên máy local.
+
+### 5.3. Metrics/log fields đã chuẩn hóa
+
+```text
+timestamp_utc
+run_id
+stage
+processing_date
+version
+row_count
+duration_seconds
+status
+message
+extra
+```
+
+Những field này giúp lọc log theo một run, một ngày xử lý hoặc một pipeline stage.
+
+### 5.4. Kiểm chứng
+
+- 4 cloud-specific unit tests pass.
+- Ruff pass.
+- Validator local và trong Linux container đều trả `status=success`.
+- Effective paths đều là `/mnt/pit-data/...`.
+
+## 6. Docker containerization
+
+### 6.1. Tại sao cần Docker?
+
+Docker đóng gói Python, DuckDB, PyArrow, CatBoost, system libraries và pipeline code thành cùng
+một image. Image được test local chính là image Cloud Build/Cloud Run sử dụng, giảm sai khác môi
+trường.
+
+### 6.2. Thiết kế
+
+- `builder` stage tạo Python wheel.
+- `runtime` stage chỉ chứa dependency/code/config cần chạy.
+- `test` stage bổ sung pytest/Ruff và test sources.
+- Runtime chạy bằng UID/GID `10001:10001`.
+- `tini` forward termination signals cho batch job.
+- Entrypoint dispatch command được truyền từ từng Cloud Run Job.
+
+`.dockerignore` loại raw data, Parquet, artifacts, models, credentials, PDF và virtual environment.
+
+### 6.3. Lỗi test image và bài học
+
+Lệnh `docker run --rm pit-feature-store:test` ban đầu cho kết quả:
+
+```text
+93 passed, 3 failed
+```
+
+Ba test cần preprocessing artifact và training manifest đã được sinh từ pipeline, nhưng hai thư
+mục này cố ý không nằm trong image. Test pass đầy đủ khi mount chúng read-only:
+
+```text
+96 passed
+```
+
+Điều này khẳng định image không chứa output phụ thuộc một lần chạy cụ thể. Code nằm trong image;
+data/artifacts được cung cấp từ storage bên ngoài.
+
+### 6.4. PIT demo
+
+Future-event demo tạo hai events trước observation và thêm một future event sau đó. Cả 10 PIT
+features của past observation giữ nguyên. Demo pass cả local container và cloud container.
+
+## 7. APIs và PowerShell argument handling
+
+### 7.1. Lỗi gặp phải
+
+Truyền PowerShell array trực tiếp vào `gcloud services enable` tạo lỗi:
+
+```text
+SERVICE_CONFIG_NOT_FOUND_OR_PERMISSION_DENIED
+```
+
+IAM thực tế đúng (`roles/owner`), Service Usage API enabled và organization policy `allowAll`.
+Một API riêng lẻ bật thành công.
+
+### 7.2. Nguyên nhân và cách xử lý
+
+Native argument handling của PowerShell trên máy đã ghép mảng không như mong đợi. Các API được
+bật tuần tự trong vòng lặp; toàn bộ required APIs sau đó có trạng thái `Enabled=True`.
+
+### 7.3. Bài học
+
+Với native CLI nhận nhiều positional values, dùng vòng lặp hoặc truyền literal arguments thay vì
+giả định PowerShell array luôn được tách đúng.
+
+## 8. Cloud Storage
+
+### 8.1. Data bucket
+
+```text
+pit-feature-store-dev-pit-data-dev
+Location: ASIA-SOUTHEAST1
+Class: STANDARD
+```
+
+Security/durability settings:
+
+- public access prevention `enforced`;
+- uniform bucket-level access;
+- object versioning;
+- soft delete 7 ngày;
+- lifecycle xóa noncurrent version sau 7 ngày nếu có version mới hơn;
+- lifecycle dọn `staging/`, `tmp/`, `failed/` sau 7 ngày.
+
+### 8.2. Tại sao cần các cài đặt này?
+
+- Private + uniform access giảm nguy cơ ACL/public exposure.
+- Versioning và soft delete hỗ trợ phục hồi khi ghi đè/xóa nhầm.
+- Lifecycle ngăn staging và version cũ tích lũy chi phí vô hạn.
+- Bucket cùng region với compute giảm data transfer và latency.
+
+Raw IEEE-CIS chưa được upload ở giai đoạn này.
+
+## 9. Artifact Registry và image version
+
+Repository:
+
+```text
+asia-southeast1-docker.pkg.dev/pit-feature-store-dev/pit-feature-store
+```
+
+Đây là private Docker repository với immutable tags. Image đã publish:
+
+```text
+pipeline:build-583532b6-d303-403b-ae86-f5018a0bb027
+digest: sha256:007eb0a769c083efa48b45a6ffad4e2649c8be1b58959530d65e081895efd00d
+```
+
+Digest là content identity. Nếu bất kỳ byte nào trong image thay đổi, digest thay đổi. Cloud Run
+job pin bằng digest để không vô tình chạy image khác cùng tag.
+
+Vulnerability scanning chưa bật trong MVP để không tạo chi phí ngoài phạm vi. Security checks
+hiện dựa trên multi-stage image, non-root, dependency constraints, tests và isolated IAM.
+
+## 10. Service accounts và IAM
+
+### 10.1. Runtime identity
+
+`pit-runner-dev` chỉ có `roles/storage.objectUser` trên data bucket. Nó có thể đọc/ghi/delete
+objects phục vụ backfill nhưng không thể xóa bucket, sửa lifecycle, public bucket hoặc quản trị IAM.
+
+### 10.2. Build identity
+
+`pit-builder-dev` có:
+
+- Artifact Registry writer trên đúng repository;
+- Logs Writer;
+- Service Usage Consumer;
+- object viewer + legacy bucket reader trên Cloud Build source bucket.
+
+Builder không có quyền xử lý data bucket và không phải project Owner/Editor.
+
+### 10.3. Lỗi source archive 403
+
+Cloud Build đầu tiên thất bại trước Docker build vì builder không có `storage.objects.get` trên
+bucket `pit-feature-store-dev_cloudbuild`. Tài khoản người dùng upload source tarball, nhưng custom
+builder service account phải đọc archive đó. Quyền read-only được cấp đúng bucket rồi build pass.
+
+Không tạo hoặc download service-account JSON key trong toàn bộ quá trình.
+
+## 11. Cloud Build
+
+`cloudbuild.yaml` thực hiện:
+
+```text
+Build runtime image
+        ↓
+Run future-event invariance demo
+        ↓
+Verify image user = 10001:10001
+        ↓
+Chỉ khi tất cả pass mới publish image
+```
+
+`.gcloudignore` đảm bảo source archive không chứa data, artifact, model, PDF, `.venv` hoặc
+credential.
+
+Kết quả xác nhận:
+
+```text
+Build ID : 583532b6-d303-403b-ae86-f5018a0bb027
+Duration : 2m34s
+Status   : SUCCESS
+```
+
+Image đã được pull về local và future-event demo pass lần nữa. Bước còn lại là publish phiên bản
+mới bằng Git commit SHA thay vì chỉ Build ID.
+
+## 12. Cloud Run smoke tests
+
+### 12.1. PIT job
+
+Job `pit-features` dùng:
+
+```text
+Image          : pinned sha256 digest
+Service account: pit-runner-dev
+CPU / memory   : 1 CPU / 1 GiB
+Retries        : 0
+Timeout        : 600 seconds
+```
+
+Execution `pit-features-5c8xt` hoàn thành `1/1`; Cloud Logging ghi nhận 10 features không đổi sau
+khi thêm future event.
+
+### 12.2. Storage mount job
+
+Temporary job mount data bucket tại `/mnt/pit-data` bằng Cloud Storage FUSE với UID/GID `10001`.
+Job đã:
+
+1. tạo object chứa `cloud-run-storage-write-ok`;
+2. đọc lại trong container;
+3. được kiểm tra bằng `gcloud storage cat` từ bên ngoài;
+4. xóa object và temporary job sau kiểm chứng.
+
+Execution ID: `pit-storage-smoke-w2fps`.
+
+### 12.3. Giới hạn của smoke test
+
+Smoke test chứng minh image, IAM, Cloud Run, Logging và basic GCS I/O hoạt động. Nó chưa chứng minh:
+
+- full IEEE-CIS vừa memory;
+- DuckDB temp strategy ổn định;
+- full PIT runtime chấp nhận được;
+- GCS FUSE phù hợp cho publish semantics;
+- chi phí production.
+
+Cloud Storage FUSE không hoàn toàn POSIX và không có file locking đáng tin cậy cho concurrent
+writes. Vì vậy safe publish vẫn phải dùng run-scoped prefix + validated manifest/catalog pointer.
+
+## 13. Kiến trúc và tài liệu
+
+Đã tạo:
+
+- [`GCP_DEPLOYMENT_PLAN.md`](./GCP_DEPLOYMENT_PLAN.md): roadmap tuần 3–5.
+- [`GCP_CLOUD_PIPELINE_ARCHITECTURE.md`](./GCP_CLOUD_PIPELINE_ARCHITECTURE.md): kiến trúc logic.
+- [`GCP_CLOUD_PIPELINE_ARCHITECTURE.pdf`](./GCP_CLOUD_PIPELINE_ARCHITECTURE.pdf): sơ đồ A4 ngang.
+- [`GCP_WEEK3_1_CLOUD_CONFIGURATION.md`](./GCP_WEEK3_1_CLOUD_CONFIGURATION.md): hướng dẫn setup.
+
+Sơ đồ mục tiêu:
+
+```text
+Cloud Scheduler
+      ↓
+Google Workflows
+      ↓
+Bronze Job → Silver Job → PIT Job → Scoring Job
+      ↓             ↓           ↓          ↓
+                 Cloud Storage
+      ↓
+Cloud Logging / Monitoring / BigQuery
+```
+
+## 14. Terraform — trạng thái hiện tại
+
+### 14.1. Code đã tạo
+
+`infra/terraform/` khai báo:
+
+- required APIs;
+- data bucket và lifecycle;
+- Artifact Registry;
+- runner/builder service accounts;
+- non-authoritative IAM member grants;
+- existing Cloud Run feature job;
+- outputs;
+- backend/tfvars examples;
+- idempotent import script.
+
+Safety controls:
+
+- `force_destroy=false`;
+- `prevent_destroy`;
+- resource deletion policies;
+- APIs không bị disable khi bỏ khỏi state;
+- state/tfvars/plan files bị Git ignore.
+
+### 14.2. Validation
+
+```text
+Terraform CLI    : 1.16.4
+Google provider  : 8.12.0
+terraform fmt    : pass
+terraform validate: Success
+```
+
+Lần import đầu tiên dừng trước khi import resource vì script dùng `terraform state show` để dò
+resource chưa có. Đây vốn là kết quả dự kiến, nhưng Windows PowerShell chuyển stderr của lệnh đó
+thành `NativeCommandError` do script đặt `$ErrorActionPreference = "Stop"`. Script đã được sửa để:
+
+1. đọc `terraform state list` một lần;
+2. bỏ qua address đã có trong state;
+3. import address còn thiếu;
+4. cập nhật danh sách trong bộ nhớ sau mỗi import.
+
+Sau khi sửa, PowerShell parser, `terraform fmt -check -recursive`, `terraform validate` và
+`git diff --check` đều pass. Import vẫn để trạng thái chưa hoàn thành cho tới khi toàn bộ resources
+được nhập thành công.
+
+Lần chạy tiếp theo phát hiện thêm một khác biệt khi Windows PowerShell truyền địa chỉ `for_each`
+cho native executable. Address đúng trong biến là
+`google_project_service.required["artifactregistry.googleapis.com"]`, nhưng `terraform.exe` nhận
+thành `google_project_service.required[artifactregistry.googleapis.com]` nên báo `Index value
+required`. Trước khi gọi `terraform import`, script hiện escape inner quotes thành `\"`; kiểm tra
+read-only bằng `terraform state show` xác nhận Terraform parse đúng address và chỉ báo resource chưa
+có trong state. Script syntax, fmt, validate và diff check tiếp tục pass.
+
+### 14.3. Remote state, import và plan review
+
+Đã xác nhận:
+
+```text
+Backend type : gcs
+State bucket : pit-feature-store-dev-tfstate
+State prefix : pit-feature-store/dev
+Location     : ASIA-SOUTHEAST1
+Versioning   : true
+Imported     : 25 resource addresses
+```
+
+Plan đầu tiên sau import trả `0 to add, 19 to change, 0 to destroy`. Không có destroy/replace,
+nhưng chưa apply vì còn hai drift không cần thiết:
+
+- Cloud Run định bỏ labels khỏi execution template và bỏ metadata `client/client_version`;
+- bucket lifecycle chưa khai báo tường minh `with_state = "ANY"`.
+
+Terraform đã được sửa để giữ template labels, bỏ qua client metadata do `gcloud` quản lý và giữ
+đúng lifecycle state hiện tại. Cần tạo plan mới và review lại trước khi đánh dấu plan ổn định.
+
+Plan review lần hai sau khi sửa:
+
+```text
+Plan: 0 to add, 19 to change, 0 to destroy
+Action types: update in-place only
+Replace: none
+IAM changes: none
+```
+
+Các update còn lại đều có chủ đích: thêm deletion protection trong Terraform, giữ APIs không bị
+disable khi resource rời state, chuẩn hóa labels và đồng bộ lifecycle rule tương đương hiện có.
+Plan này đã được apply sau khi review. Post-apply refresh plan trả:
+
+```text
+No changes. Your infrastructure matches the configuration.
+terraform -detailed-exitcode: 0
+```
+
+Kết quả này chứng minh configuration, remote state và hạ tầng GCP thực tế đang đồng bộ; không còn
+configuration drift tại thời điểm kiểm tra.
+
+## 15. Git checkpoint
+
+Cloud foundation trước Terraform đã được commit/push:
+
+```text
+Commit : 2af5f12
+Branch : main
+Message: Add validated GCP container and cloud foundation
+```
+
+Raw data, credentials, virtual environments và local paper không nằm trong commit.
+
+## 16. Việc tiếp theo
+
+Thứ tự an toàn:
+
+```text
+Tạo private remote-state bucket
+        ↓
+Bật state versioning
+        ↓
+Thiết lập ADC
+        ↓
+terraform init với GCS backend
+        ↓
+Import existing resources
+        ↓
+terraform plan
+        ↓
+Review: không destroy/replace
+        ↓
+Chỉ apply khi đã xác nhận
+```
+
+Sau Terraform mới tiếp tục cloud-safe publish contract và full-data feasibility spike.

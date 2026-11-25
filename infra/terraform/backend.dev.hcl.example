@@ -1,0 +1,2 @@
+bucket = "pit-feature-store-dev-tfstate"
+prefix = "pit-feature-store/dev"

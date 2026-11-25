@@ -21,4 +21,10 @@ Thư mục này sẽ chứa tài liệu vận hành và thiết kế được c�
 - `GCP_DEPLOYMENT_PLAN.md`: kế hoạch triển khai batch pipeline lên Google Cloud.
 - `GCP_WEEK3_1_CLOUD_CONFIGURATION.md`: hướng dẫn thủ công chọn project/region và validate
   cloud config trước khi tạo tài nguyên.
+- `GCP_IMPLEMENTATION_LOG.md`: implementation log riêng cho giai đoạn Google Cloud từ Tuần 3.
+- `GCP_WEEK3_EXPLAINED.md`: giải thích Tuần 3 theo từng bước, gồm mục đích, lý do, cách kiểm chứng,
+  lỗi đã gặp, kết quả và giới hạn; dùng để đọc lại hoặc chuẩn bị trình bày.
+- `GCP_CLOUD_PIPELINE_ARCHITECTURE.md` và `.pdf`: sơ đồ kiến trúc cloud có thể theo dõi và trình bày.
+
+Checklist tiến độ cloud nằm tại `../GCP_PROJECT_PROGRESS.md`.
 

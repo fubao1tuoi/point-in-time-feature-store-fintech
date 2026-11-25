@@ -191,7 +191,8 @@ source code.
 
 #### 3.3. Infrastructure foundation
 
-- [ ] Tạo `infra/terraform/` cho APIs, bucket, Artifact Registry, service accounts và IAM.
+- [x] Tạo `infra/terraform/` cho APIs, bucket, Artifact Registry, service accounts và IAM.
+- [x] Tạo remote state, import existing resources và đạt plan không có destructive change.
 - [x] Bật billing budget/alert trước khi tạo compute.
 - [x] Tạo dev bucket private, versioning và lifecycle rule.
 - [x] Tạo Artifact Registry repository.

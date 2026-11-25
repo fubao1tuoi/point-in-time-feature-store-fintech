@@ -1,0 +1,70 @@
+variable "project_id" {
+  description = "Existing Google Cloud project ID."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
+    error_message = "project_id must be a valid Google Cloud project ID."
+  }
+}
+
+variable "region" {
+  description = "Primary region for storage, Artifact Registry and Cloud Run."
+  type        = string
+  default     = "asia-southeast1"
+}
+
+variable "environment" {
+  description = "Deployment environment label."
+  type        = string
+  default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "environment must be dev, staging or prod."
+  }
+}
+
+variable "data_bucket_name" {
+  description = "Existing private bucket used by the PIT data platform."
+  type        = string
+}
+
+variable "cloud_build_source_bucket_name" {
+  description = "Existing bucket automatically created by gcloud builds submit."
+  type        = string
+}
+
+variable "artifact_repository_id" {
+  description = "Existing Artifact Registry Docker repository ID."
+  type        = string
+  default     = "pit-feature-store"
+}
+
+variable "runner_service_account_id" {
+  description = "Runtime service account ID for Cloud Run Jobs."
+  type        = string
+  default     = "pit-runner-dev"
+}
+
+variable "builder_service_account_id" {
+  description = "Build service account ID for Cloud Build."
+  type        = string
+  default     = "pit-builder-dev"
+}
+
+variable "features_job_name" {
+  description = "Existing Cloud Run feature job name."
+  type        = string
+  default     = "pit-features"
+}
+
+variable "features_image" {
+  description = "Immutable Artifact Registry image URI pinned by sha256 digest."
+  type        = string
+
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.features_image))
+    error_message = "features_image must be pinned by an immutable sha256 digest."
+  }
+}
