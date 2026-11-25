@@ -196,7 +196,7 @@ source code.
 - [x] Bật billing budget/alert trước khi tạo compute.
 - [x] Tạo dev bucket private, versioning và lifecycle rule.
 - [x] Tạo Artifact Registry repository.
-- [ ] Dùng Cloud Build build image bằng commit SHA, không chỉ dùng tag `latest`.
+- [x] Dùng Cloud Build build image bằng commit SHA, không chỉ dùng tag `latest`.
 - [x] Tạo runtime/builder service accounts và cấp quyền tối thiểu theo resource.
 - [x] Cloud Build bằng custom builder SA; demo PIT và non-root check pass trước khi publish.
 
@@ -223,8 +223,12 @@ source code.
 - Storage smoke execution `pit-storage-smoke-w2fps`: non-root UID/GID `10001` ghi và đọc lại
   object qua `/mnt/pit-data` thành công.
 - Object smoke-test và job tạm đã được xóa sau khi xác minh.
-- Còn lại trước khi đóng Mốc 3: Terraform/import hạ tầng, tag image bằng Git commit SHA,
-  upload raw data, chạy Bronze/Silver/PIT toàn phần và ghi benchmark chi phí/tài nguyên.
+- Terraform/import đã hoàn thành và image `pipeline:19b48614ab43` đã publish thành công với digest
+  `sha256:ae353cc1bf34c82849aac3e2ec0955eceecf6b8e9bd7f35dc070c68cda1592f2`.
+- Terraform deploy image mới hoàn thành `0 add / 1 change / 0 destroy`; execution
+  `pit-features-rgjq9` pass và post-deploy plan trả `No changes`, exit code `0`.
+- Còn lại trước khi đóng Mốc 3: upload raw data, chạy Bronze/Silver/PIT toàn phần và ghi benchmark
+  chi phí/tài nguyên.
 
 ### Tuần 4 — Cloud-safe publish, daily pipeline và backfill
 

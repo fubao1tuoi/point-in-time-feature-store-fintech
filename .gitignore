@@ -88,6 +88,7 @@ infra/terraform/*.tfstate
 infra/terraform/*.tfstate.*
 infra/terraform/*.tfplan
 infra/terraform/terraform-plan-review*.txt
+infra/terraform/*-review.txt
 infra/terraform/backend.dev.hcl
 infra/terraform/dev.auto.tfvars
 infra/terraform/crash.log

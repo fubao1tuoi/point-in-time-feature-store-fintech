@@ -135,7 +135,7 @@ BigQuery + Monitoring + demo
 - [x] Ghi build logs vào Cloud Logging.
 - [x] Publish image theo immutable Cloud Build ID.
 - [x] Pull image từ Artifact Registry về local và chạy demo thành công.
-- [ ] Build/publish image mới bằng Git commit SHA `2af5f12...`.
+- [x] Build/publish image mới bằng Git commit SHA `19b48614ab43`.
 
 **Bằng chứng:**
 
@@ -155,10 +155,12 @@ BigQuery + Monitoring + demo
 - [x] Cloud Run ghi file vào mount và đọc lại thành công.
 - [x] CLI đọc đúng object được Cloud Run tạo.
 - [x] Xóa smoke object và temporary smoke job sau kiểm tra.
+- [x] Deploy image `19b48614ab43` bằng Terraform; execution mới pass và post-deploy plan zero drift.
 
 **Bằng chứng:**
 
 - PIT execution: `pit-features-5c8xt`, `1/1` task complete.
+- Git-SHA image execution: `pit-features-rgjq9`, `1/1`, PIT demo `PASS`.
 - Storage execution: `pit-storage-smoke-w2fps`, output `cloud-run-storage-write-ok`.
 
 ### 3.7. Terraform hóa hạ tầng hiện có

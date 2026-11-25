@@ -195,6 +195,23 @@ Status   : SUCCESS
 
 Build trên cloud có identity và logs riêng; image chỉ publish sau khi smoke checks pass.
 
+Sau khi Terraform và tài liệu được commit, image tiếp theo được truy vết trực tiếp về source:
+
+```text
+Git commit : 19b48614ab431c4144956cc8e867a760aa5f6503
+Image tag  : pipeline:19b48614ab43
+Build ID   : 02e3408d-36e4-4d1b-9160-e48fa091b958
+Digest     : sha256:ae353cc1bf34c82849aac3e2ec0955eceecf6b8e9bd7f35dc070c68cda1592f2
+Status     : SUCCESS
+PIT demo   : PASS
+User       : 10001:10001
+```
+
+Tag Git SHA trả lời “image này đến từ code nào”; digest trả lời “nội dung image chính xác là gì”.
+Image này sau đó được deploy bằng Terraform với plan chỉ đổi `containers.image`. Execution
+`pit-features-rgjq9` hoàn thành `1/1`, PIT demo pass và post-deploy Terraform plan trả `No changes`
+với exit code `0`.
+
 ## 11. Chạy Cloud Run PIT smoke job
 
 Job `pit-features` dùng image theo digest, service account `pit-runner-dev`, 1 CPU, 1 GiB memory,
@@ -318,7 +335,6 @@ Nếu sau này có người sửa resource thủ công, `terraform plan` sẽ ph
 
 ### Chưa hoàn thành
 
-- build/publish image bằng Git commit SHA;
 - upload raw IEEE-CIS lên GCS;
 - chạy Bronze/Silver/PIT full-data trên Cloud Run;
 - đo runtime, peak memory, bytes đọc/ghi và chi phí;

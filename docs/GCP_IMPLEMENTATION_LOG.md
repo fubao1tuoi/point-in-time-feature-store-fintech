@@ -52,7 +52,7 @@ Bản giải thích Tuần 3 theo trình tự, dành để đọc lại hoặc t
 - [x] Tạo runtime service account theo nguyên tắc quyền tối thiểu.
 - [x] Tạo builder service account theo nguyên tắc quyền tối thiểu.
 - [x] Build và publish image bằng Cloud Build ID.
-- [ ] Build và publish image bằng Git commit SHA.
+- [x] Build và publish image bằng Git commit SHA.
 
 #### 3.4. Cloud Run smoke tests
 
@@ -60,6 +60,7 @@ Bản giải thích Tuần 3 theo trình tự, dành để đọc lại hoặc t
 - [x] Xác nhận future-event invariance pass trên Cloud Run.
 - [x] Xác nhận Cloud Run ghi/đọc được GCS mount.
 - [x] Dọn temporary object và temporary smoke job.
+- [x] Deploy image Git SHA mới qua Terraform và xác nhận post-deploy zero drift.
 
 #### 3.5. Terraform
 
@@ -356,8 +357,20 @@ Duration : 2m34s
 Status   : SUCCESS
 ```
 
-Image đã được pull về local và future-event demo pass lần nữa. Bước còn lại là publish phiên bản
-mới bằng Git commit SHA thay vì chỉ Build ID.
+Ngày 2026-11-25, image mới được build từ working tree sạch tại Git commit
+`19b48614ab431c4144956cc8e867a760aa5f6503` và publish bằng tag rút gọn `19b48614ab43`:
+
+```text
+Build ID : 02e3408d-36e4-4d1b-9160-e48fa091b958
+Status   : SUCCESS
+Image tag: pipeline:19b48614ab43
+Digest   : sha256:ae353cc1bf34c82849aac3e2ec0955eceecf6b8e9bd7f35dc070c68cda1592f2
+PIT demo : PASS
+User     : 10001:10001
+```
+
+Tag Git SHA cho biết image được build từ source commit nào; digest xác định bất biến nội dung image.
+Cloud Run job sau đó được chuyển sang digest mới bằng Terraform plan/review riêng.
 
 ## 12. Cloud Run smoke tests
 
@@ -375,6 +388,23 @@ Timeout        : 600 seconds
 
 Execution `pit-features-5c8xt` hoàn thành `1/1`; Cloud Logging ghi nhận 10 features không đổi sau
 khi thêm future event.
+
+Ngày 2026-11-25, image từ Git SHA `19b48614ab43` được deploy bằng saved Terraform plan. Plan chỉ
+thay `containers.image` và được review trước apply:
+
+```text
+Terraform apply : 0 added, 1 changed, 0 destroyed
+Image digest    : sha256:ae353cc1bf34c82849aac3e2ec0955eceecf6b8e9bd7f35dc070c68cda1592f2
+Execution       : pit-features-rgjq9
+Cloud Run       : 1/1 complete
+PIT demo        : PASS
+Post-deploy plan: No changes
+Detailed exit   : 0
+```
+
+Như vậy image đã publish không chỉ tồn tại trong Artifact Registry mà đã thực sự được Cloud Run kéo
+và chạy thành công. Post-deploy plan xác nhận Terraform code, remote state và resource thật tiếp tục
+đồng bộ.
 
 ### 12.2. Storage mount job
 
