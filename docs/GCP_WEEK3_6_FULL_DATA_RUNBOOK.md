@@ -342,6 +342,38 @@ No-go hoặc cần đổi compute nếu:
 No-go không có nghĩa project thất bại; đó là kết quả feasibility để chuyển compute sang BigQuery
 SQL, Dataflow/Dataproc hoặc thay storage adapter.
 
+## 9.1. Kết quả thực tế ngày 2026-11-26
+
+Full-data PIT job `pit-features-full-4x77d` được cấp `8 vCPU / 32 GiB`. Registry validation hoàn
+thành, nhưng container chạm giới hạn RAM khi tính đồng thời primary và secondary PIT feature views.
+Execution chạy khoảng `511.747` giây rồi dừng; input Silver là `109,706,193` bytes với `1,097,231`
+rows và không tạo offline output.
+
+Vì đây đã là cấu hình Cloud Run được chọn ở mức tối đa cho spike, kết luận là **NO-GO cho
+implementation PIT in-memory hiện tại trên Cloud Run Jobs**. Không retry nguyên trạng. Bronze và
+Silver vẫn là GO trên Cloud Run; chỉ phần PIT compute nặng cần tối ưu theo partition/entity/window
+hoặc chuyển sang BigQuery SQL, Dataflow hay Dataproc.
+
+Gross compute estimate cho lần thử là khoảng `$0.1392` trước free tier/credit, dựa trên khoảng
+`4,093.976 vCPU-seconds` và `16,375.904 GiB-seconds` tại đơn giá Tier 2 Singapore được kiểm tra ngày
+2026-11-26. Chi phí cuối cùng phải đối chiếu Billing Report vì free tier và credit có thể làm số tiền
+thực trả thấp hơn.
+
+## 9.2. Retry sau tối ưu memory
+
+Code mới xử lý từng ngày và chạy hai entity views tuần tự. Temporary Parquet chỉ chứa một ngày, được
+xóa ngay sau khi join; output partition cuối đi qua GCS mount. Khi tạo/update job, thêm:
+
+```text
+--memory-limit 20GB
+```
+
+Cloud Run dùng writable filesystem trong RAM, nên `/tmp` vẫn tiêu thụ giới hạn memory của container.
+Mức DuckDB `20GB` chừa headroom cho temporary files và các process khác; partition theo ngày mới là
+cơ chế giảm memory chính. Không đặt work root dưới `/app/data` trừ khi chủ động chấp nhận I/O qua GCS
+FUSE. Retry chỉ được tính là PASS khi job tạo đủ partition, row count/fingerprint reconcile và không
+còn staging/intermediate files.
+
 ## 10. Quy tắc an toàn
 
 - Không xóa prefix cloud nếu chưa xác nhận đường dẫn tuyệt đối.

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from pit_feature_store.model_training import (
@@ -13,10 +14,29 @@ from pit_feature_store.model_training import (
 )
 
 CONFIG = Path("configs/model_training.yaml")
+PREPROCESSOR_FIXTURE = Path("tests/fixtures/project_preprocessor.json")
 
 
-def test_project_config_resolves_expected_feature_groups() -> None:
+def _self_contained_config(tmp_path: Path) -> ModelTrainingConfig:
     config = load_model_training_config(CONFIG)
+    training_config = yaml.safe_load(
+        config.training_dataset_config.read_text(encoding="utf-8")
+    )
+    training_config["preprocessing_artifact"] = str(PREPROCESSOR_FIXTURE)
+    training_config_path = tmp_path / "training_dataset.yaml"
+    training_config_path.write_text(
+        yaml.safe_dump(training_config, sort_keys=False), encoding="utf-8"
+    )
+    return config.model_copy(
+        update={
+            "preprocessing_artifact": PREPROCESSOR_FIXTURE,
+            "training_dataset_config": training_config_path,
+        }
+    )
+
+
+def test_project_config_resolves_expected_feature_groups(tmp_path: Path) -> None:
+    config = _self_contained_config(tmp_path)
     groups = resolve_feature_groups(config)
 
     assert len(groups["raw"]) == 15
@@ -26,8 +46,8 @@ def test_project_config_resolves_expected_feature_groups() -> None:
     assert len(set(groups["raw"] + groups["pit"] + groups["pit_missing"])) == 55
 
 
-def test_variants_select_raw_15_and_raw_plus_pit_55() -> None:
-    config = load_model_training_config(CONFIG)
+def test_variants_select_raw_15_and_raw_plus_pit_55(tmp_path: Path) -> None:
+    config = _self_contained_config(tmp_path)
     groups = resolve_feature_groups(config)
     variants = {variant.name: variant for variant in config.variants}
 

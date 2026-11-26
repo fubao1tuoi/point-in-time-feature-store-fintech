@@ -196,9 +196,15 @@ BigQuery + Monitoring + demo
 - [x] Chạy Silver transformation trên Cloud Run; retry `pit-silver-full-g75xw` pass 1,097,231 rows.
 - [x] Chẩn đoán Silver attempt `pit-silver-full-fnj7b`: compute/DQ pass, directory rename trên GCS
   FUSE fail; thêm `copy-validate` publish strategy, tests và Ruff pass.
-- [ ] Chạy PIT materialization với resource phù hợp.
-- [ ] Ghi CPU, memory, duration, bytes read/written và chi phí ước tính.
-- [ ] Quyết định Cloud Run go/no-go cho compute nặng.
+- [x] Chạy PIT full-data feasibility tại giới hạn `8 vCPU / 32 GiB`; execution
+  `pit-features-full-4x77d` OOM ở stage tính feature.
+- [x] Ghi CPU, memory, duration, bytes read/written và chi phí ước tính.
+- [x] Chốt **NO-GO** cho implementation PIT in-memory hiện tại trên Cloud Run Jobs; cần tối ưu
+  thuật toán hoặc chuyển phần compute nặng sang BigQuery/Dataflow/Dataproc.
+- [x] Refactor PIT materializer: xử lý từng ngày, chạy primary/secondary tuần tự và xóa ngay
+  intermediate Parquet sau mỗi partition.
+- [ ] Build image mới và retry full-data PIT với DuckDB memory limit `20GB` để giữ headroom cho
+  filesystem trong RAM của Cloud Run.
 
 ## 4. Tuần 4 — Cloud-safe publish, daily pipeline và backfill
 

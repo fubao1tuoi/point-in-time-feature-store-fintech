@@ -13,9 +13,17 @@ from pit_feature_store.hardening import (
     run_hardening,
 )
 
+PREPROCESSOR_FIXTURE = Path("tests/fixtures/project_preprocessor.json")
+TRAINING_MANIFEST_FIXTURE = Path("tests/fixtures/project_training_manifest.json")
+
 
 def test_current_project_passes_static_leakage_contracts() -> None:
-    config = load_hardening_config(Path("configs/hardening.yaml"))
+    config = load_hardening_config(Path("configs/hardening.yaml")).model_copy(
+        update={
+            "preprocessing_artifact": PREPROCESSOR_FIXTURE,
+            "training_dataset_manifest_glob": str(TRAINING_MANIFEST_FIXTURE),
+        }
+    )
     result = audit_leakage_contracts(config)
 
     assert result["status"] == "passed"

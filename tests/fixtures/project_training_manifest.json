@@ -1,0 +1,21 @@
+{
+  "quality": {
+    "output_rows": 590540,
+    "unique_transaction_ids": 590540,
+    "missing_offline_feature_rows": 0
+  },
+  "splits": {
+    "train": {
+      "min_transaction_dt": 86400,
+      "max_transaction_dt": 10454392
+    },
+    "validation": {
+      "min_transaction_dt": 10454414,
+      "max_transaction_dt": 13132788
+    },
+    "internal_test": {
+      "min_transaction_dt": 13132810,
+      "max_transaction_dt": 15811131
+    }
+  }
+}

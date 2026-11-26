@@ -85,9 +85,10 @@ Runbook thực thi: [`GCP_WEEK3_6_FULL_DATA_RUNBOOK.md`](./GCP_WEEK3_6_FULL_DATA
 - [x] Kiểm tra kích thước và checksum raw inputs trên cloud.
 - [x] Chạy Bronze full-data với dữ liệu thật trên Cloud Run.
 - [x] Chạy Silver full-data với dữ liệu thật trên Cloud Run.
-- [ ] Chạy full PIT feature materialization trên Cloud Run.
-- [ ] Ghi runtime, memory, bytes read/write và chi phí ước tính.
-- [ ] Chốt Cloud Run go/no-go cho workload nặng.
+- [x] Chạy full-data PIT feasibility trên Cloud Run ở `8 vCPU / 32 GiB`; job chạm giới hạn RAM
+  trong stage tính feature nên không materialize được output.
+- [x] Ghi runtime, memory, bytes read/write và chi phí ước tính.
+- [x] Chốt **NO-GO** cho implementation PIT in-memory hiện tại trên Cloud Run Jobs.
 
 Raw upload ngày 2026-11-26:
 
@@ -165,6 +166,59 @@ directory rename. Code đã bổ sung `--publish-strategy copy-validate` cho ini
 ghi strategy vào manifest và từ chối dùng strategy này cho backfill cho tới khi cloud-safe backfill
 contract hoàn thành ở Tuần 4. Full suite `98 passed`, Ruff và diff check pass. Cần commit/build image
 mới trước khi tạo PIT full-data job.
+
+PIT full-data feasibility đã chạy bằng image digest
+`sha256:d9dac55a5da0033d600ad7bb233b91bc8d428b16879363316e6fce8a55dcb550`:
+
+```text
+Execution       : pit-features-full-4x77d
+Start UTC       : 2026-11-26T11:26:38.636992Z
+Completion UTC  : 2026-11-26T11:35:10.384327Z
+Elapsed         : khoảng 511.747 giây (8 phút 31.747 giây)
+Resources       : 8 vCPU / 32 GiB (mức tối đa đã chọn cho Cloud Run Job)
+Completed stage : validate registry
+Failure stage   : computing primary and secondary PIT feature views
+Failure         : configured memory limit reached
+Silver input    : 109,706,193 bytes; 1,097,231 rows
+Offline output  : 0 bytes; không có canonical/staging prefix cần dọn
+Result          : NO-GO cho implementation PIT in-memory hiện tại trên Cloud Run
+```
+
+Lượng tài nguyên cấp phát trong lần chạy xấp xỉ `4,093.976 vCPU-seconds` và `16,375.904
+GiB-seconds`. Theo đơn giá Cloud Run Jobs Tier 2 tại Singapore ở thời điểm kiểm tra
+(`$0.000024/vCPU-second`, `$0.0000025/GiB-second`), gross compute estimate trước free tier khoảng
+`$0.1392`; số tiền thực tế có thể thấp hơn do free tier/credit và cần đối chiếu Billing Report.
+CPU utilization cực đại chưa được trích xuất; memory đạt giới hạn cấu hình nên tín hiệu quyết định
+NO-GO là rõ ràng. Không retry cùng thuật toán/cấu hình vì sẽ lặp lại OOM và phát sinh thêm chi phí.
+
+Kết luận này không có nghĩa pipeline thất bại: Bronze và Silver đã chạy full-data thành công, còn
+feasibility spike đã chứng minh phần PIT hiện tại không phù hợp với giới hạn bộ nhớ Cloud Run. Bước
+tiếp theo là giảm memory footprint bằng tính theo partition/entity/window hoặc chuyển phép tính nặng
+sang BigQuery SQL, Dataflow hay Dataproc; Cloud Run vẫn có thể điều phối các job nhẹ.
+
+#### Khắc phục memory pressure sau feasibility spike
+
+Offline materializer đã được refactor để không còn giữ full primary và secondary feature tables
+trong RAM cùng lúc:
+
+1. Liệt kê các `observation_date` thuộc phạm vi cần chạy.
+2. Mỗi lượt chỉ tạo observations của một ngày.
+3. Lọc history xuống các entity xuất hiện trong ngày đó và chỉ lấy tới prediction cutoff.
+4. Tính primary view, ghi Parquet tạm rồi giải phóng bảng RAM.
+5. Tính secondary view theo cách tương tự.
+6. Join hai Parquet tạm theo `TransactionID`, ghi đúng một output partition rồi sang ngày kế tiếp.
+7. Cấu hình DuckDB `memory_limit=20GB` để chừa khoảng 12 GiB cho Python, DuckDB metadata, GCS FUSE
+   và temporary files.
+
+Manifest mới ghi rõ `partition_strategy`, `entity_view_strategy`, work root và memory limit. Golden
+materialization, schema 20 PIT features, cleanup work files và backfill tests đều pass. Full cloud
+retry vẫn phải dùng image mới; kết quả NO-GO cũ được giữ làm bằng chứng trước tối ưu.
+
+Lưu ý: writable filesystem và `/tmp` của Cloud Run là **in-memory**, không phải SSD tách biệt. Vì
+vậy giải pháp không phụ thuộc vào việc spill một bảng khổng lồ xuống `/tmp`; nó giảm kích thước trước
+bằng daily partition, chỉ giữ hai file trung gian nhỏ của một ngày và xóa ngay sau khi join. Nếu
+temporary files vẫn lớn đến mức chạm memory thì Cloud Run vẫn không phù hợp và bước PIT phải chuyển
+sang compute có disk thật hoặc engine phân tán.
 
 ### Tuần 4 — Daily pipeline và backfill an toàn
 

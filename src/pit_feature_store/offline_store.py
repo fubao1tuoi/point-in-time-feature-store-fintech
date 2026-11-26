@@ -7,6 +7,7 @@ import glob
 import hashlib
 import json
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -201,6 +202,196 @@ def _create_offline_table(
     }
 
 
+def _selected_observation_dates(
+    connection: duckdb.DuckDBPyConnection,
+    start_time: str | None,
+    end_time: str | None,
+) -> list[str]:
+    predicates: list[str] = []
+    if start_time is not None:
+        predicates.append(f"event_time >= TIMESTAMPTZ {_sql_literal(start_time)}")
+    if end_time is not None:
+        predicates.append(f"event_time < TIMESTAMPTZ {_sql_literal(end_time)}")
+    where = "WHERE " + " AND ".join(predicates) if predicates else ""
+    return [
+        str(row[0])
+        for row in connection.execute(
+            f"""
+            SELECT DISTINCT CAST(timezone('UTC', event_time) AS DATE) AS observation_date
+            FROM silver_transactions
+            {where}
+            ORDER BY observation_date
+            """
+        ).fetchall()
+    ]
+
+
+def _create_daily_observations(
+    connection: duckdb.DuckDBPyConnection, observation_date: str
+) -> int:
+    connection.execute(
+        f"""
+        CREATE OR REPLACE TEMP TABLE selected_observation_source AS
+        SELECT *
+        FROM silver_transactions
+        WHERE CAST(timezone('UTC', event_time) AS DATE) = DATE {_sql_literal(observation_date)}
+        """
+    )
+    metrics = materialize_observations(connection, "selected_observation_source")
+    return metrics.observation_rows
+
+
+def _create_entity_history_view(
+    connection: duckdb.DuckDBPyConnection,
+    registry: FeatureRegistry,
+    view_name: str,
+    *,
+    optimize_history: bool,
+) -> int:
+    entity_key = registry.feature_set.entity_key.replace('"', '""')
+    entity = f'"{entity_key}"'
+    entity_filter = ""
+    if optimize_history:
+        entity_filter = f"""
+        SEMI JOIN (
+            SELECT DISTINCT {entity}
+            FROM pit_observations
+            WHERE {entity} IS NOT NULL
+        ) AS selected_entities
+          ON history.{entity} = selected_entities.{entity}
+        """
+    connection.execute(
+        f"""
+        CREATE OR REPLACE TEMP VIEW {view_name} AS
+        SELECT history.*
+        FROM silver_transactions AS history
+        {entity_filter}
+        WHERE history.event_time <= (SELECT MAX(prediction_time) FROM pit_observations)
+        """
+    )
+    return int(connection.execute(f"SELECT COUNT(*) FROM {view_name}").fetchone()[0])
+
+
+def _materialize_partitioned_to_staging(
+    connection: duckdb.DuckDBPyConnection,
+    primary: FeatureRegistry,
+    secondary: FeatureRegistry,
+    feature_table_version: int,
+    staging_directory: Path,
+    work_directory: Path,
+    start_time: str | None,
+    end_time: str | None,
+    *,
+    optimize_history: bool,
+) -> dict[str, int | bool | str]:
+    """Materialize one date and one entity view at a time to bound peak memory."""
+    dates = _selected_observation_dates(connection, start_time, end_time)
+    if not dates:
+        raise OfflineMaterializationError("selected observation range contains no rows")
+
+    total_rows = 0
+    primary_candidate_rows = 0
+    secondary_candidate_rows = 0
+    staging_directory.mkdir(parents=True, exist_ok=False)
+    primary_path = work_directory / "primary_features.parquet"
+    secondary_path = work_directory / "secondary_features.parquet"
+
+    for index, observation_date in enumerate(dates, start=1):
+        print(
+            f"    [partition {index}/{len(dates)}] observation_date={observation_date}"
+        )
+        observation_rows = _create_daily_observations(connection, observation_date)
+        total_rows += observation_rows
+
+        primary_candidate_rows += _create_entity_history_view(
+            connection,
+            primary,
+            "primary_history_source",
+            optimize_history=optimize_history,
+        )
+        materialize_feature_view(
+            connection,
+            "pit_observations",
+            "primary_history_source",
+            primary,
+            output_table="primary_features",
+        )
+        connection.execute(
+            f"COPY primary_features TO {_sql_literal(primary_path)} "
+            "(FORMAT PARQUET, COMPRESSION ZSTD)"
+        )
+        connection.execute("DROP TABLE primary_features")
+        connection.execute("DROP VIEW primary_history_source")
+
+        secondary_candidate_rows += _create_entity_history_view(
+            connection,
+            secondary,
+            "secondary_history_source",
+            optimize_history=optimize_history,
+        )
+        materialize_feature_view(
+            connection,
+            "pit_observations",
+            "secondary_history_source",
+            secondary,
+            output_table="secondary_features",
+        )
+        connection.execute(
+            f"COPY secondary_features TO {_sql_literal(secondary_path)} "
+            "(FORMAT PARQUET, COMPRESSION ZSTD)"
+        )
+        connection.execute("DROP TABLE secondary_features")
+        connection.execute("DROP VIEW secondary_history_source")
+
+        partition_directory = staging_directory / f"observation_date={observation_date}"
+        partition_directory.mkdir(parents=True, exist_ok=False)
+        partition_file = partition_directory / "part_0.parquet"
+        connection.execute(
+            f"""
+            COPY (
+                SELECT
+                    observation.TransactionID,
+                    observation.event_time,
+                    observation.prediction_time,
+                    primary_features.* EXCLUDE (TransactionID),
+                    secondary_features.* EXCLUDE (TransactionID),
+                    {feature_table_version}::INTEGER AS feature_table_version,
+                    {_sql_literal(primary.feature_set.name)}::VARCHAR
+                        AS primary_feature_set_name,
+                    {primary.feature_set.version}::INTEGER
+                        AS primary_feature_set_version,
+                    {_sql_literal(secondary.feature_set.name)}::VARCHAR
+                        AS secondary_feature_set_name,
+                    {secondary.feature_set.version}::INTEGER
+                        AS secondary_feature_set_version
+                FROM pit_observations AS observation
+                JOIN read_parquet({_sql_literal(primary_path)}) AS primary_features
+                  USING (TransactionID)
+                JOIN read_parquet({_sql_literal(secondary_path)}) AS secondary_features
+                  USING (TransactionID)
+                ORDER BY observation.TransactionID
+            ) TO {_sql_literal(partition_file)} (FORMAT PARQUET, COMPRESSION ZSTD)
+            """
+        )
+        primary_path.unlink()
+        secondary_path.unlink()
+        connection.execute("DROP TABLE pit_observations")
+        connection.execute("DROP TABLE selected_observation_source")
+
+    full_history_rows = int(
+        connection.execute("SELECT COUNT(*) FROM silver_transactions").fetchone()[0]
+    )
+    return {
+        "optimization_applied": optimize_history,
+        "strategy": "daily_partitions_separate_entity_views",
+        "observation_partition_count": len(dates),
+        "observation_rows": total_rows,
+        "full_history_rows": full_history_rows,
+        "primary_history_candidate_rows_cumulative": primary_candidate_rows,
+        "secondary_history_candidate_rows_cumulative": secondary_candidate_rows,
+    }
+
+
 def _validate_cutoff(start_time: str | None, end_time: str | None) -> None:
     if (start_time is None) != (end_time is None):
         raise OfflineMaterializationError("start_time and end_time must be provided together")
@@ -302,6 +493,8 @@ def materialize_offline_feature_table(
     backfill: bool = False,
     optimize_history: bool = True,
     publish_strategy: str = "atomic-rename",
+    work_root: Path | None = None,
+    memory_limit: str | None = None,
     connection: duckdb.DuckDBPyConnection | None = None,
 ) -> OfflineFeatureMetrics:
     """Build and atomically publish one immutable versioned Parquet feature table."""
@@ -342,27 +535,41 @@ def materialize_offline_feature_table(
     staging_directory = output_root / f".staging_{uuid.uuid4().hex}"
     staged_glob = staging_directory / "**" / "*.parquet"
     try:
+        output_root.mkdir(parents=True, exist_ok=True)
+        if memory_limit is not None:
+            db.execute(f"SET memory_limit={_sql_literal(memory_limit)}")
         print("[1/4] validating feature registries and loading Silver source")
         _create_source_view(db, source_glob)
-        print("[2/4] computing primary and secondary PIT feature views")
-        optimization_stats = _create_offline_table(
-            db,
-            primary,
-            secondary,
-            feature_table_version,
-            start_time,
-            end_time,
-            optimize_history=optimize_history,
-        )
+        print("[2/4] computing daily primary and secondary PIT feature views")
+        temporary_parent = None if work_root is None else str(work_root)
+        if work_root is not None:
+            work_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix="pit_offline_", dir=temporary_parent
+        ) as temporary_directory:
+            db.execute(
+                f"SET temp_directory={_sql_literal(Path(temporary_directory) / 'duckdb')}"
+            )
+            optimization_stats = _materialize_partitioned_to_staging(
+                db,
+                primary,
+                secondary,
+                feature_table_version,
+                staging_directory,
+                Path(temporary_directory),
+                start_time,
+                end_time,
+                optimize_history=optimize_history,
+            )
 
         row_count, unique_ids, source_partition_count, min_date, max_date = db.execute(
-            """
+            f"""
             SELECT COUNT(*)::BIGINT,
                    COUNT(DISTINCT TransactionID)::BIGINT,
                    COUNT(DISTINCT observation_date)::BIGINT,
                    MIN(observation_date)::VARCHAR,
                    MAX(observation_date)::VARCHAR
-            FROM offline_transaction_features
+            FROM read_parquet({_sql_literal(staged_glob)}, hive_partitioning=true)
             """
         ).fetchone()
         if row_count != unique_ids:
@@ -372,16 +579,13 @@ def materialize_offline_feature_table(
         if row_count == 0:
             raise OfflineMaterializationError("selected observation range contains no rows")
 
-        semantic_fingerprint = _semantic_fingerprint(db, "offline_transaction_features")
+        db.execute(
+            "CREATE OR REPLACE TEMP VIEW staged_offline_features AS "
+            f"SELECT * FROM read_parquet({_sql_literal(staged_glob)}, hive_partitioning=true)"
+        )
+        semantic_fingerprint = _semantic_fingerprint(db, "staged_offline_features")
 
         print("[3/4] writing and validating staged Parquet")
-        output_root.mkdir(parents=True, exist_ok=True)
-        db.execute(
-            "COPY offline_transaction_features TO "
-            f"{_sql_literal(staging_directory)} "
-            "(FORMAT PARQUET, COMPRESSION ZSTD, "
-            "PARTITION_BY (observation_date), FILENAME_PATTERN 'part_{i}')"
-        )
         parquet_rows, version_mismatches, partition_count, parquet_min_date, parquet_max_date = (
             db.execute(
             f"""
@@ -468,6 +672,12 @@ def materialize_offline_feature_table(
                 "semantic_fingerprint": semantic_fingerprint,
             },
             "optimization": optimization_stats,
+            "execution": {
+                "partition_strategy": "daily",
+                "entity_view_strategy": "sequential_with_temporary_parquet_intermediates",
+                "work_root": str(work_root) if work_root is not None else "system_temp",
+                "memory_limit": memory_limit,
+            },
             "publish_strategy": publish_strategy,
         }
         if backfill:
@@ -519,6 +729,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--backfill", action="store_true")
     parser.add_argument("--disable-history-optimization", action="store_true")
     parser.add_argument(
+        "--work-root",
+        type=Path,
+        help="Local work directory for DuckDB spill and per-entity intermediate Parquet.",
+    )
+    parser.add_argument(
+        "--memory-limit",
+        help="Optional DuckDB memory limit such as 24GB; leaves headroom for the container.",
+    )
+    parser.add_argument(
         "--publish-strategy",
         choices=PUBLISH_STRATEGIES,
         default="atomic-rename",
@@ -540,6 +759,8 @@ def main(argv: list[str] | None = None) -> int:
         backfill=args.backfill,
         optimize_history=not args.disable_history_optimization,
         publish_strategy=args.publish_strategy,
+        work_root=args.work_root,
+        memory_limit=args.memory_limit,
     )
     return 0
 

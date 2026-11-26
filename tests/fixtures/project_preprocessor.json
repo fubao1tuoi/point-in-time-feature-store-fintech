@@ -1,0 +1,26 @@
+{
+  "fit_policy": {
+    "model_split": "train",
+    "transaction_dt_end_exclusive": 10454400,
+    "observed_max_transaction_dt": 10454392
+  },
+  "numeric_features": {
+    "TransactionAmt": {}
+  },
+  "categorical_features": {
+    "ProductCD": {},
+    "card1": {},
+    "card2": {},
+    "card3": {},
+    "card4": {},
+    "card5": {},
+    "card6": {},
+    "addr1": {},
+    "addr2": {},
+    "P_emaildomain": {},
+    "R_emaildomain": {},
+    "DeviceType": {},
+    "DeviceInfo": {},
+    "entity_resolution_level": {}
+  }
+}

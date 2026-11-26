@@ -102,6 +102,39 @@ def test_materializes_versioned_parquet_with_complete_feature_schema(
     assert manifest["quality"]["row_count"] == 10
     assert manifest["cutoff"]["min_observation_date"] == "2017-01-01"
     assert manifest["cutoff"]["max_observation_date"] == "2017-01-09"
+    assert manifest["optimization"]["strategy"] == (
+        "daily_partitions_separate_entity_views"
+    )
+    assert manifest["optimization"]["observation_partition_count"] == 3
+    assert manifest["execution"]["partition_strategy"] == "daily"
+    assert manifest["execution"]["entity_view_strategy"] == (
+        "sequential_with_temporary_parquet_intermediates"
+    )
+
+
+def test_local_work_files_are_removed_after_partitioned_materialization(
+    tmp_path: Path,
+) -> None:
+    source = _golden_parquet(tmp_path)
+    output_root = tmp_path / "offline" / "transaction_features"
+    work_root = tmp_path / "work"
+
+    metrics = materialize_offline_feature_table(
+        source,
+        output_root,
+        PRIMARY,
+        SECONDARY,
+        feature_table_version=1,
+        work_root=work_root,
+        memory_limit="256MB",
+    )
+
+    assert metrics.row_count == 10
+    assert work_root.is_dir()
+    assert list(work_root.iterdir()) == []
+    manifest = json.loads(metrics.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["execution"]["work_root"] == str(work_root)
+    assert manifest["execution"]["memory_limit"] == "256MB"
 
 
 def test_existing_version_is_immutable_and_not_overwritten(tmp_path: Path) -> None:
