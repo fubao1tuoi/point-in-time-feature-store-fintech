@@ -50,6 +50,7 @@ def test_materializes_versioned_parquet_with_complete_feature_schema(
         PRIMARY,
         SECONDARY,
         feature_table_version=1,
+        publish_strategy="copy-validate",
     )
 
     assert metrics.output_path == output_root / "v1"
@@ -97,6 +98,7 @@ def test_materializes_versioned_parquet_with_complete_feature_schema(
     assert manifest["mode"] == "initial"
     assert manifest["source"]["checksum_sha256"]
     assert manifest["feature_table_version"] == 1
+    assert manifest["publish_strategy"] == "copy-validate"
     assert manifest["quality"]["row_count"] == 10
     assert manifest["cutoff"]["min_observation_date"] == "2017-01-01"
     assert manifest["cutoff"]["max_observation_date"] == "2017-01-09"

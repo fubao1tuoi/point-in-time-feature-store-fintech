@@ -84,7 +84,7 @@ Runbook thực thi: [`GCP_WEEK3_6_FULL_DATA_RUNBOOK.md`](./GCP_WEEK3_6_FULL_DATA
 - [x] Upload raw IEEE-CIS vào private GCS prefix.
 - [x] Kiểm tra kích thước và checksum raw inputs trên cloud.
 - [x] Chạy Bronze full-data với dữ liệu thật trên Cloud Run.
-- [ ] Chạy Silver full-data với dữ liệu thật trên Cloud Run.
+- [x] Chạy Silver full-data với dữ liệu thật trên Cloud Run.
 - [ ] Chạy full PIT feature materialization trên Cloud Run.
 - [ ] Ghi runtime, memory, bytes read/write và chi phí ước tính.
 - [ ] Chốt Cloud Run go/no-go cho workload nặng.
@@ -140,6 +140,31 @@ là local directory-rename semantics không phù hợp object storage. Silver đ
 `copy-validate`: copy từng file, reconcile relative paths/sizes, chỉ sau đó dọn staging; strategy
 local `atomic-rename` vẫn là mặc định. Unit tests `5 passed` và Ruff pass. Cần build/deploy image mới
 trước khi retry.
+
+Retry đã dùng source commit `a2f3d8768f2a`, image digest
+`sha256:7f40092dcce166c5911a85507a093fe3dc35f0b3eba44853a183eaa196834db9`. Trước build,
+`.gcloudignore` được bổ sung để loại `.terraform`, local tfvars, backend, plan và review files; build
+context giảm từ 137.2 MiB xuống 885.8 KiB và unsafe file count bằng 0.
+
+```text
+Cloud Build ID : dacb89a0-fdcf-4e27-bdb0-ef4953a412e1
+Execution      : pit-silver-full-g75xw
+Run ID         : silver_20261126T094402_c6186c93
+Pipeline time  : 91.125 seconds
+Execution time : 1m48.01s
+Rows           : 1,097,231
+Parquet files  : 13
+Output bytes   : 109,706,193
+Fingerprint    : rows=1097231;xor64=639833720895389193
+Publish        : copy-validate
+Result         : PASS
+```
+
+Trước PIT full-data, offline materializer cũng được audit và phát hiện initial publish còn dùng
+directory rename. Code đã bổ sung `--publish-strategy copy-validate` cho initial materialization,
+ghi strategy vào manifest và từ chối dùng strategy này cho backfill cho tới khi cloud-safe backfill
+contract hoàn thành ở Tuần 4. Full suite `98 passed`, Ruff và diff check pass. Cần commit/build image
+mới trước khi tạo PIT full-data job.
 
 ### Tuần 4 — Daily pipeline và backfill an toàn
 

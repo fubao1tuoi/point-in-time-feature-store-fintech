@@ -235,6 +235,10 @@ Acceptance criteria:
 và size, rồi mới dọn staging. Nó từ chối ghi đè canonical directory đã tồn tại. Local pipeline vẫn
 dùng `atomic-rename` mặc định.
 
+Kết quả thực tế ngày 2026-11-26: attempt đầu fail ở directory rename sau khi quality checks pass;
+retry `pit-silver-full-g75xw` với `copy-validate` hoàn thành 1,097,231 rows, 13 Parquet files và
+109,706,193 output bytes trong 91.125 giây pipeline time.
+
 ## 8. Checkpoint E — PIT full-data
 
 Cloud Run Jobs hiện hỗ trợ tối đa 8 vCPU và 32 GiB; spike bắt đầu ở mức cao nhất để đánh giá khả
@@ -262,7 +266,7 @@ gcloud run jobs create $job `
   --memory=32Gi `
   --set-env-vars="GCP_PROJECT_ID=$projectId,GCP_REGION=$region,GCP_DATA_BUCKET=$bucketName,PIT_DATA_ROOT=/app/data" `
   --command="materialize-offline-features" `
-  --args="--source-glob,/app/data/silver/transactions/**/*.parquet,--output-root,/app/data/offline_store/transaction_features,--primary,/app/configs/features/transaction_velocity_v1.yaml,--secondary,/app/configs/features/transaction_velocity_card_v1.yaml,--feature-table-version,1" `
+  --args="--source-glob,/app/data/silver/transactions/**/*.parquet,--output-root,/app/data/offline_store/transaction_features,--primary,/app/configs/features/transaction_velocity_v1.yaml,--secondary,/app/configs/features/transaction_velocity_card_v1.yaml,--feature-table-version,1,--publish-strategy,copy-validate" `
   --add-volume="mount-path=/app/data,type=cloud-storage,bucket=$bucketName,readonly=false,mount-options=uid=10001;gid=10001" `
   --labels="application=pit-feature-store,environment=dev,stage=pit-features"
 ```
@@ -283,6 +287,9 @@ Acceptance criteria:
 - `TransactionID` unique;
 - 20 PIT output columns;
 - partition/date range và semantic fingerprint có trong manifest.
+
+Initial cloud materialization dùng `copy-validate` để tránh directory rename trên GCS FUSE. Cloud
+backfill publish chưa dùng strategy này; nó thuộc cloud-safe backfill contract của Tuần 4.
 
 ## 9. Checkpoint F — metrics và go/no-go
 

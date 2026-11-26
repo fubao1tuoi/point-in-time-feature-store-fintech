@@ -193,7 +193,7 @@ BigQuery + Monitoring + demo
 - [x] Upload 4 raw IEEE-CIS files vào private GCS prefix; size local/GCS khớp.
 - [x] Kiểm tra raw sizes/SHA-256 trên Cloud Run; execution `pit-raw-audit-b96r2` pass 4/4.
 - [x] Chạy Bronze full-data trên Cloud Run; execution `pit-ingest-cpqkg` pass trong 84.501s.
-- [ ] Chạy Silver transformation trên Cloud Run.
+- [x] Chạy Silver transformation trên Cloud Run; retry `pit-silver-full-g75xw` pass 1,097,231 rows.
 - [x] Chẩn đoán Silver attempt `pit-silver-full-fnj7b`: compute/DQ pass, directory rename trên GCS
   FUSE fail; thêm `copy-validate` publish strategy, tests và Ruff pass.
 - [ ] Chạy PIT materialization với resource phù hợp.

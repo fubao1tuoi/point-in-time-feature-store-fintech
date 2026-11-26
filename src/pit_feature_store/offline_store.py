@@ -27,10 +27,48 @@ DEFAULT_PRIMARY_REGISTRY = Path("configs/features/transaction_velocity_v1.yaml")
 DEFAULT_SECONDARY_REGISTRY = Path(
     "configs/features/transaction_velocity_card_v1.yaml"
 )
+PUBLISH_STRATEGIES = ("atomic-rename", "copy-validate")
 
 
 class OfflineMaterializationError(ValueError):
     """Raised when a versioned offline feature table cannot be published safely."""
+
+
+def _directory_snapshot(directory: Path) -> dict[str, int]:
+    return {
+        path.relative_to(directory).as_posix(): path.stat().st_size
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+def _copy_validate_publish(staged: Path, final: Path) -> None:
+    """Publish an immutable version without directory rename on object storage."""
+    if final.exists():
+        raise OfflineMaterializationError(
+            f"copy-validate publish refuses to replace an existing directory: {final}"
+        )
+    expected = _directory_snapshot(staged)
+    if not expected:
+        raise OfflineMaterializationError(
+            f"refusing to publish an empty staged feature table: {staged}"
+        )
+
+    final.mkdir(parents=True, exist_ok=False)
+    try:
+        for relative_path in sorted(expected):
+            source = staged / relative_path
+            destination = final / relative_path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+        if _directory_snapshot(final) != expected:
+            raise OfflineMaterializationError(
+                "published feature table does not match staged file names and sizes"
+            )
+    except Exception:
+        shutil.rmtree(final, ignore_errors=True)
+        raise
+    shutil.rmtree(staged)
 
 
 @dataclass(frozen=True)
@@ -263,6 +301,7 @@ def materialize_offline_feature_table(
     end_time: str | None = None,
     backfill: bool = False,
     optimize_history: bool = True,
+    publish_strategy: str = "atomic-rename",
     connection: duckdb.DuckDBPyConnection | None = None,
 ) -> OfflineFeatureMetrics:
     """Build and atomically publish one immutable versioned Parquet feature table."""
@@ -271,6 +310,15 @@ def materialize_offline_feature_table(
     _validate_cutoff(start_time, end_time)
     if backfill and start_time is None:
         raise OfflineMaterializationError("backfill requires start_time and end_time")
+    if publish_strategy not in PUBLISH_STRATEGIES:
+        raise OfflineMaterializationError(
+            f"unsupported offline publish strategy: {publish_strategy}"
+        )
+    if backfill and publish_strategy != "atomic-rename":
+        raise OfflineMaterializationError(
+            "copy-validate currently supports initial materialization only; "
+            "cloud-safe backfill publish is a separate contract"
+        )
 
     primary = load_feature_registry(primary_registry_path)
     secondary = load_feature_registry(secondary_registry_path)
@@ -420,9 +468,12 @@ def materialize_offline_feature_table(
                 "semantic_fingerprint": semantic_fingerprint,
             },
             "optimization": optimization_stats,
+            "publish_strategy": publish_strategy,
         }
         if backfill:
             _publish_backfill_partitions(staging_directory, final_directory, run_id)
+        elif publish_strategy == "copy-validate":
+            _copy_validate_publish(staging_directory, final_directory)
         else:
             staging_directory.rename(final_directory)
         manifest_directory = final_directory / "manifests"
@@ -467,6 +518,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--end-time")
     parser.add_argument("--backfill", action="store_true")
     parser.add_argument("--disable-history-optimization", action="store_true")
+    parser.add_argument(
+        "--publish-strategy",
+        choices=PUBLISH_STRATEGIES,
+        default="atomic-rename",
+        help="Use copy-validate for initial materialization on object-storage-backed mounts.",
+    )
     return parser
 
 
@@ -482,6 +539,7 @@ def main(argv: list[str] | None = None) -> int:
         end_time=args.end_time,
         backfill=args.backfill,
         optimize_history=not args.disable_history_optimization,
+        publish_strategy=args.publish_strategy,
     )
     return 0
 
