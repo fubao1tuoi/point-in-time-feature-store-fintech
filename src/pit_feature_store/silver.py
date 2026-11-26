@@ -37,6 +37,7 @@ FINGERPRINT_EXCLUDED_COLUMNS = {
 }
 DEFAULT_MANIFEST_PATH = Path("reports/generated/silver_build_manifest.json")
 DEFAULT_BRONZE_MANIFEST_PATH = Path("reports/generated/bronze_ingestion_manifest.json")
+PUBLISH_STRATEGIES = ("atomic-rename", "copy-validate")
 
 BRONZE_METADATA_COLUMNS = {
     "_ingestion_run_id",
@@ -458,12 +459,59 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-def _safe_publish_directory(staged: Path, final: Path, silver_root: Path) -> None:
+def _directory_snapshot(directory: Path) -> dict[str, int]:
+    return {
+        path.relative_to(directory).as_posix(): path.stat().st_size
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+def _copy_validate_publish(staged: Path, final: Path) -> None:
+    """Publish without directory rename for object-storage-backed filesystems."""
+    if final.exists():
+        raise FileExistsError(
+            f"copy-validate publish refuses to replace an existing directory: {final}"
+        )
+    expected = _directory_snapshot(staged)
+    if not expected:
+        raise RuntimeError(f"Refusing to publish an empty staged directory: {staged}")
+
+    final.mkdir(parents=True, exist_ok=False)
+    try:
+        for relative_path in sorted(expected):
+            source = staged / relative_path
+            destination = final / relative_path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+        actual = _directory_snapshot(final)
+        if actual != expected:
+            raise RuntimeError(
+                "Published Silver directory does not match staged file names and sizes"
+            )
+    except Exception:
+        shutil.rmtree(final, ignore_errors=True)
+        raise
+    shutil.rmtree(staged)
+
+
+def _safe_publish_directory(
+    staged: Path,
+    final: Path,
+    silver_root: Path,
+    *,
+    strategy: str = "atomic-rename",
+) -> None:
     staged_resolved = staged.resolve()
     final_resolved = final.resolve()
     root_resolved = silver_root.resolve()
     if root_resolved not in staged_resolved.parents or root_resolved not in final_resolved.parents:
         raise RuntimeError("Refusing to publish outside the configured Silver directory")
+    if strategy == "copy-validate":
+        _copy_validate_publish(staged, final)
+        return
+    if strategy != "atomic-rename":
+        raise ValueError(f"Unsupported Silver publish strategy: {strategy}")
     backup = silver_root / ".backup" / f"{final.name}_{uuid.uuid4().hex[:8]}"
     backup.parent.mkdir(parents=True, exist_ok=True)
     if final.exists():
@@ -485,6 +533,7 @@ def run_silver_transformation(
     bronze_manifest_path: Path,
     memory_limit: str = "4GB",
     threads: int | None = None,
+    publish_strategy: str = "atomic-rename",
 ) -> dict[str, Any]:
     """Build, validate and publish the canonical partitioned Silver dataset."""
     started = datetime.now(UTC)
@@ -619,7 +668,12 @@ def run_silver_transformation(
         print("[5/6] publishing canonical Silver dataset", flush=True)
         connection.close()
         final_output = silver_root / "transactions"
-        _safe_publish_directory(staged_output, final_output, silver_root)
+        _safe_publish_directory(
+            staged_output,
+            final_output,
+            silver_root,
+            strategy=publish_strategy,
+        )
 
     output_files = list((silver_root / "transactions").rglob("*.parquet"))
     completed = datetime.now(UTC)
@@ -642,6 +696,7 @@ def run_silver_transformation(
         "semantic_fingerprint": fingerprint,
         "previous_semantic_fingerprint": previous_fingerprint,
         "matches_previous_run": matches_previous,
+        "publish_strategy": publish_strategy,
     }
     _write_manifest(manifest_path, manifest)
     print(f"[6/6] success: manifest={manifest_path}", flush=True)
@@ -659,6 +714,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--memory-limit", default="4GB")
     parser.add_argument("--threads", type=int)
+    parser.add_argument(
+        "--publish-strategy",
+        choices=PUBLISH_STRATEGIES,
+        default="atomic-rename",
+        help="Use copy-validate on object-storage-backed mounts that cannot rename directories.",
+    )
     return parser
 
 
@@ -675,6 +736,7 @@ def main(argv: list[str] | None = None) -> int:
         bronze_manifest_path=resolve(args.bronze_manifest),
         memory_limit=args.memory_limit,
         threads=args.threads,
+        publish_strategy=args.publish_strategy,
     )
     return 0
 

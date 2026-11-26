@@ -14,11 +14,41 @@ from pit_feature_store.entities import (
     build_card_entity_id,
 )
 from pit_feature_store.silver import (
+    _copy_validate_publish,
     _duplicate_policy,
     entity_expressions,
     normalize_identity_column,
     run_silver_transformation,
 )
+
+
+def test_copy_validate_publish_reconciles_files_and_removes_staging(tmp_path: Path) -> None:
+    staged = tmp_path / "staged"
+    final = tmp_path / "final"
+    (staged / "dataset_split=train/event_month=2017-01").mkdir(parents=True)
+    (staged / "dataset_split=train/event_month=2017-01/part.parquet").write_bytes(b"abc")
+    (staged / "dataset_split=test/event_month=2017-07").mkdir(parents=True)
+    (staged / "dataset_split=test/event_month=2017-07/part.parquet").write_bytes(b"defgh")
+
+    _copy_validate_publish(staged, final)
+
+    assert not staged.exists()
+    assert (final / "dataset_split=train/event_month=2017-01/part.parquet").read_bytes() == b"abc"
+    assert (final / "dataset_split=test/event_month=2017-07/part.parquet").read_bytes() == b"defgh"
+
+
+def test_copy_validate_publish_refuses_existing_final(tmp_path: Path) -> None:
+    staged = tmp_path / "staged"
+    final = tmp_path / "final"
+    staged.mkdir()
+    final.mkdir()
+    (staged / "part.parquet").write_bytes(b"new")
+    (final / "part.parquet").write_bytes(b"old")
+
+    with pytest.raises(FileExistsError, match="refuses to replace"):
+        _copy_validate_publish(staged, final)
+
+    assert (final / "part.parquet").read_bytes() == b"old"
 
 
 def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:

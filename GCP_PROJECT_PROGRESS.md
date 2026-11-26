@@ -189,11 +189,13 @@ BigQuery + Monitoring + demo
 
 ### 3.8. Full-data cloud feasibility spike
 
-- [ ] Chốt cloud source/storage configuration.
-- [ ] Upload raw data vào private GCS prefix khi bắt đầu full-data test.
-- [ ] Kiểm tra raw file sizes/checksums trên cloud.
-- [ ] Chạy profiling/Bronze trên Cloud Run.
+- [x] Chốt cloud source/storage configuration: mount data bucket tại `/app/data`.
+- [x] Upload 4 raw IEEE-CIS files vào private GCS prefix; size local/GCS khớp.
+- [x] Kiểm tra raw sizes/SHA-256 trên Cloud Run; execution `pit-raw-audit-b96r2` pass 4/4.
+- [x] Chạy Bronze full-data trên Cloud Run; execution `pit-ingest-cpqkg` pass trong 84.501s.
 - [ ] Chạy Silver transformation trên Cloud Run.
+- [x] Chẩn đoán Silver attempt `pit-silver-full-fnj7b`: compute/DQ pass, directory rename trên GCS
+  FUSE fail; thêm `copy-validate` publish strategy, tests và Ruff pass.
 - [ ] Chạy PIT materialization với resource phù hợp.
 - [ ] Ghi CPU, memory, duration, bytes read/written và chi phí ước tính.
 - [ ] Quyết định Cloud Run go/no-go cho compute nặng.

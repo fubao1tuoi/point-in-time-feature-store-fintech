@@ -78,12 +78,68 @@ Bản giải thích Tuần 3 theo trình tự, dành để đọc lại hoặc t
 
 #### 3.6. Full-data cloud feasibility
 
-- [ ] Upload raw IEEE-CIS vào private GCS prefix.
-- [ ] Kiểm tra kích thước và checksum raw inputs trên cloud.
-- [ ] Chạy Bronze/Silver với dữ liệu thật trên Cloud Run.
+Runbook thực thi: [`GCP_WEEK3_6_FULL_DATA_RUNBOOK.md`](./GCP_WEEK3_6_FULL_DATA_RUNBOOK.md).
+
+- [x] Chốt cloud source/storage mapping: GCS bucket mount tại `/app/data`.
+- [x] Upload raw IEEE-CIS vào private GCS prefix.
+- [x] Kiểm tra kích thước và checksum raw inputs trên cloud.
+- [x] Chạy Bronze full-data với dữ liệu thật trên Cloud Run.
+- [ ] Chạy Silver full-data với dữ liệu thật trên Cloud Run.
 - [ ] Chạy full PIT feature materialization trên Cloud Run.
 - [ ] Ghi runtime, memory, bytes read/write và chi phí ước tính.
 - [ ] Chốt Cloud Run go/no-go cho workload nặng.
+
+Raw upload ngày 2026-11-26:
+
+```text
+Prefix     : gs://pit-feature-store-dev-pit-data-dev/raw/
+Objects    : 4
+Total bytes: 1,348,872,842
+Size match : local = GCS
+```
+
+SHA-256 chưa được tick ở bước này; cần checksum audit đọc lại nội dung object qua Cloud Run mount.
+
+Checksum audit sau đó hoàn thành:
+
+```text
+Execution : pit-raw-audit-b96r2
+Start UTC : 2026-11-26T08:33:06Z
+End UTC   : 2026-11-26T08:33:32Z
+Algorithm : SHA-256
+Files     : 4/4 size match, 4/4 SHA match
+Result    : PASS
+```
+
+Bronze full-data hoàn thành:
+
+```text
+Execution    : pit-ingest-cpqkg
+Run ID       : bronze_20261126T090325_fe0c8f4a
+Duration     : 84.501 seconds
+Sources      : 4/4 validated
+Rows         : 590,540 + 144,233 + 506,691 + 141,907
+Output bytes : 132,936,843
+Checksums    : match raw audit
+Result       : PASS
+```
+
+Silver attempt đầu tiên `pit-silver-full-fnj7b` đã hoàn thành stages 1–4 và quality checks:
+
+```text
+Rows/fingerprint: rows=1,097,231; xor64=639833720895389193
+Write stage      : 28.4 seconds
+Failure stage    : 5/6 publish
+Error            : OSError [Errno 24] Too many open files
+Operation        : directory os.replace on GCS FUSE
+```
+
+Canonical `silver/transactions` không được tạo và TemporaryDirectory đã dọn staged files; prefix
+`silver/` còn 0 bytes nên không cần destructive cleanup. Đây không phải lỗi tính toán hay memory mà
+là local directory-rename semantics không phù hợp object storage. Silver đã được bổ sung strategy
+`copy-validate`: copy từng file, reconcile relative paths/sizes, chỉ sau đó dọn staging; strategy
+local `atomic-rename` vẫn là mặc định. Unit tests `5 passed` và Ruff pass. Cần build/deploy image mới
+trước khi retry.
 
 ### Tuần 4 — Daily pipeline và backfill an toàn
 

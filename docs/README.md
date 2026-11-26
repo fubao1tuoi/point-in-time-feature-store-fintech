@@ -24,6 +24,8 @@ Thư mục này sẽ chứa tài liệu vận hành và thiết kế được c�
 - `GCP_IMPLEMENTATION_LOG.md`: implementation log riêng cho giai đoạn Google Cloud từ Tuần 3.
 - `GCP_WEEK3_EXPLAINED.md`: giải thích Tuần 3 theo từng bước, gồm mục đích, lý do, cách kiểm chứng,
   lỗi đã gặp, kết quả và giới hạn; dùng để đọc lại hoặc chuẩn bị trình bày.
+- `GCP_WEEK3_6_FULL_DATA_RUNBOOK.md`: hướng dẫn thủ công upload/verify raw IEEE-CIS, chạy
+  Bronze–Silver–PIT trên Cloud Run và thu metrics để chốt go/no-go.
 - `GCP_CLOUD_PIPELINE_ARCHITECTURE.md` và `.pdf`: sơ đồ kiến trúc cloud có thể theo dõi và trình bày.
 
 Checklist tiến độ cloud nằm tại `../GCP_PROJECT_PROGRESS.md`.
