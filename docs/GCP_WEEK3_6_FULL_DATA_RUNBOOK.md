@@ -343,4 +343,3 @@ SQL, Dataflow/Dataproc hoặc thay storage adapter.
 - Không tăng retry khi chưa biết job có idempotent hay không.
 - Không tick checklist chỉ vì job đã start; phải có manifest và quality checks pass.
 - Không commit raw data, credentials, Terraform state hoặc generated cloud outputs.
-
