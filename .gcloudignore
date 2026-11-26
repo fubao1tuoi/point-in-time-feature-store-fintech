@@ -44,3 +44,15 @@ dist
 *.egg-info
 docker/volumes
 volumes
+
+# Terraform local/backend artifacts must never enter Cloud Build context.
+infra/terraform/.terraform
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfplan
+infra/terraform/backend.dev.hcl
+infra/terraform/dev.auto.tfvars
+infra/terraform/*-review.txt
+infra/terraform/*review*.txt
+infra/terraform/crash.log
+infra/terraform/crash.*.log
