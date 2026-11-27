@@ -22,3 +22,18 @@ output "features_job_id" {
   description = "Managed Cloud Run feature job resource ID."
   value       = google_cloud_run_v2_job.features.id
 }
+
+output "incremental_features_job_id" {
+  description = "Rolling daily/backfill Cloud Run Job resource ID."
+  value       = google_cloud_run_v2_job.incremental_features.id
+}
+
+output "daily_workflow_id" {
+  description = "Rolling daily/backfill Workflow resource ID."
+  value       = google_workflows_workflow.daily_pipeline.id
+}
+
+output "daily_scheduler_name" {
+  description = "Paused-by-default daily Scheduler trigger."
+  value       = google_cloud_scheduler_job.daily_trigger.name
+}

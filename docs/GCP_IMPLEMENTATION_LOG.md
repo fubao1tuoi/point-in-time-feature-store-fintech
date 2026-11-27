@@ -220,16 +220,119 @@ bằng daily partition, chỉ giữ hai file trung gian nhỏ của một ngày 
 temporary files vẫn lớn đến mức chạm memory thì Cloud Run vẫn không phù hợp và bước PIT phải chuyển
 sang compute có disk thật hoặc engine phân tán.
 
+Full-data retry sau tối ưu đã hoàn thành thành công:
+
+```text
+Execution       : pit-features-full-v5mzx
+Run ID          : offline_20261126T163700_5ddf5437
+Start UTC       : 2026-11-26T16:37:00.843189Z
+Completed UTC   : 2026-11-26T19:17:16.085163Z
+Pipeline time   : 9,615.242 giây (khoảng 2 giờ 40 phút 15 giây)
+Resources       : 8 vCPU / 32 GiB; DuckDB limit 20GB
+Rows            : 1,097,231
+Unique IDs      : 1,097,231
+Partitions      : 365 daily observation partitions
+Features        : 20 PIT feature columns
+Output size     : 52,542,943 bytes
+Manifest status : success
+Publish         : copy-validate
+Result          : PASS, không OOM
+```
+
+Kết quả thay đổi quyết định từ NO-GO của implementation in-memory cũ thành **GO có điều kiện** cho
+implementation partitioned mới. Cloud Run phù hợp để xử lý một ngày mới và có thể chạy initial
+backfill ở quy mô IEEE-CIS. Tuy nhiên full backfill mất khoảng 2 giờ 40 phút, nên vận hành hằng ngày
+phải chỉ tính partition mới; không chạy lại toàn bộ 365 ngày nếu không có nhu cầu backfill thực sự.
+
 ### Tuần 4 — Daily pipeline và backfill an toàn
 
-- [ ] Thiết kế run-scoped immutable output prefixes.
-- [ ] Thêm staging/published/failed manifests và catalog pointer.
-- [ ] Hoàn thiện daily incremental contract theo `processing_date`.
-- [ ] Hoàn thiện idempotent rerun contract.
-- [ ] Hoàn thiện backfill, validation, publish và rollback contract.
-- [ ] Tạo các Cloud Run Jobs nghiệp vụ.
-- [ ] Điều phối pipeline bằng Workflows.
-- [ ] Kích hoạt hàng ngày bằng Cloud Scheduler.
+- [x] Thiết kế và code run-scoped immutable output prefixes.
+- [x] Thêm typed staging/published/failed manifests và optimistic catalog pointer.
+- [x] Unit-test failed run không visible, valid publish và stale generation conflict.
+- [ ] Chạy GCS publish-contract smoke và tích hợp vào các data jobs.
+- [x] Hoàn thiện daily incremental contract theo `processing_date`.
+- [x] Hoàn thiện idempotent rerun contract.
+- [x] Hoàn thiện backfill, validation, publish và rollback contract ở mức code/unit test.
+- [x] Khai báo incremental feature Cloud Run Job bằng Terraform.
+- [x] Khai báo Workflows điều phối daily/backfill bằng Terraform.
+- [x] Khai báo Cloud Scheduler ở trạng thái paused để acceptance test an toàn.
+- [ ] Chạy GCS smoke, Workflow daily, backfill, rollback và Scheduler acceptance thật trên GCP.
+
+#### 4.1. Cloud-safe publish contract
+
+Module `src/pit_feature_store/cloud_publish.py` tách trạng thái của một run khỏi catalog mà consumer
+đọc. Layout logic:
+
+```text
+datasets/<dataset>/v<version>/runs/<run_id>/
+  data/...
+  manifests/STAGING.json
+  manifests/PUBLISHED.json hoặc FAILED.json
+
+catalog/<dataset>/v<version>.json
+```
+
+Mỗi state manifest là object immutable, tạo với `if_generation_match=0`. Run đang `STAGING` hoặc đã
+`FAILED` không cập nhật catalog nên consumer không thể nhìn thấy partial output. Sau khi schema, row
+count, unique grain, file size/SHA-256 và semantic fingerprint hợp lệ, publisher mới tạo
+`PUBLISHED.json` và đổi catalog pointer.
+
+Catalog update dùng object generation làm optimistic lock. Publisher phải cung cấp generation mà nó
+đã đọc; nếu publisher khác đã cập nhật catalog trước, GCS trả precondition failure và run cũ không thể
+ghi đè quyết định mới. Consumer không đoán folder mới nhất mà resolve catalog rồi kiểm tra manifest
+thực sự ở trạng thái `PUBLISHED`.
+
+Tests hiện có:
+
+```text
+failed/staging run is invisible
+validated run resolves through catalog
+stale catalog generation cannot overwrite newer publish
+state documents are immutable
+```
+
+Docker suite sau khi hoàn thiện implementation Tuần 4: `114 passed`; Ruff và diff check pass. CLI
+`smoke-cloud-publish` đã được thêm
+để kiểm tra generation precondition thật trên một prefix GCS cô lập. Chưa tick tích hợp pipeline cho
+tới khi Bronze/Silver/PIT thực sự ghi theo run prefix và consumer đọc qua catalog.
+
+#### 4.2. Daily rolling three-day contract
+
+Project chốt chạy pipeline mỗi ngày nhưng mỗi lần tái tính ba observation dates gần nhất. Workflow
+chạy ngày `D` dùng UTC boundaries:
+
+```text
+processing_start = D - 3 days
+processing_end   = D             # exclusive
+```
+
+Ví dụ execution ngày 11/11 xử lý observations từ `08/11 00:00 UTC` tới trước `11/11 00:00 UTC`, tức
+các ngày 08, 09 và 10/11. Run ngày hôm sau xử lý 09, 10 và 11/11. Window chồng lặp giúp dữ liệu đến
+muộn trong ba ngày gần nhất được đưa vào feature mới.
+
+Ba ngày chỉ giới hạn observations/output. PIT computation vẫn đọc lịch sử cần thiết trước từng
+`prediction_time`. Mỗi daily run ghi một immutable run prefix mới. Sau khi toàn bộ partition pass
+schema/row/checksum/PIT checks, catalog mới đổi pointer của ba ngày tương ứng. Partition cũ không bị
+xóa trước khi chạy; nếu run fail, consumer tiếp tục đọc phiên bản trước.
+
+#### 4.3. Manual backfill replacement contract
+
+Backfill nhận `start_date`, `end_date` exclusive, `reason`, `requested_by`, version và `run_id`. Ví dụ
+cần làm lại ngày 10 và 11/11:
+
+```yaml
+mode: backfill
+start_date: "2026-11-10"
+end_date: "2026-11-12"
+reason: "missing source delivery"
+requested_by: "operator-email"
+```
+
+Pipeline tái tính đúng hai observation partitions, validate trong run prefix mới, rồi atomically đổi
+partition pointers ngày 10 và 11/11. Đây là "replace" an toàn, không phải xóa vật lý trước. Output cũ
+trở thành inactive để rollback; lifecycle policy có thể xóa sau retention period. Cloud Scheduler chỉ
+kích hoạt daily workflow; manual backfill nên gọi Workflow execution với parameters, vì Scheduler
+không phải form nhập ngày tùy ý.
 
 ### Tuần 5 — Serving, monitoring và demo
 

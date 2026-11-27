@@ -56,3 +56,72 @@ resource "google_cloud_run_v2_job" "features" {
     google_storage_bucket_iam_member.runner_data_object_user,
   ]
 }
+
+resource "google_cloud_run_v2_job" "incremental_features" {
+  project             = var.project_id
+  name                = var.incremental_features_job_name
+  location            = var.region
+  deletion_protection = true
+  labels              = merge(local.labels, { stage = "incremental-features" })
+
+  template {
+    task_count = 1
+    labels     = merge(local.labels, { stage = "incremental-features" })
+
+    template {
+      service_account = google_service_account.runner.email
+      max_retries     = 0
+      timeout         = "21600s"
+
+      containers {
+        name    = "pipeline"
+        image   = var.features_image
+        command = ["run-incremental-features"]
+        args    = ["--help"]
+
+        resources {
+          limits = {
+            cpu    = "8"
+            memory = "32Gi"
+          }
+        }
+
+        env {
+          name  = "GCP_PROJECT_ID"
+          value = var.project_id
+        }
+        env {
+          name  = "GCP_REGION"
+          value = var.region
+        }
+        env {
+          name  = "GCP_DATA_BUCKET"
+          value = var.data_bucket_name
+        }
+
+        volume_mounts {
+          name       = "pit-data"
+          mount_path = "/app/data"
+        }
+      }
+
+      volumes {
+        name = "pit-data"
+        gcs {
+          bucket    = var.data_bucket_name
+          read_only = false
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [client, client_version]
+  }
+
+  depends_on = [
+    google_project_service.required["run.googleapis.com"],
+    google_storage_bucket_iam_member.runner_data_object_user,
+  ]
+}

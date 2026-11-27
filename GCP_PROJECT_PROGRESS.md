@@ -203,46 +203,61 @@ BigQuery + Monitoring + demo
   thuật toán hoặc chuyển phần compute nặng sang BigQuery/Dataflow/Dataproc.
 - [x] Refactor PIT materializer: xử lý từng ngày, chạy primary/secondary tuần tự và xóa ngay
   intermediate Parquet sau mỗi partition.
-- [ ] Build image mới và retry full-data PIT với DuckDB memory limit `20GB` để giữ headroom cho
-  filesystem trong RAM của Cloud Run.
+- [x] Build image mới và retry full-data PIT với DuckDB memory limit `20GB`; execution
+  `pit-features-full-v5mzx` hoàn thành `1/1`, không OOM.
+- [x] Reconcile output: `1,097,231` rows/unique IDs, `365` daily partitions, `20` PIT features và
+  manifest `status=success`.
+- [x] Chốt **GO có điều kiện**: Cloud Run phù hợp cho daily PIT và backfill quy mô hiện tại sau tối
+  ưu; full backfill mất khoảng 2 giờ 40 phút nên không nên chạy lại thường xuyên.
 
 ## 4. Tuần 4 — Cloud-safe publish, daily pipeline và backfill
 
 ### 4.1. GCS publish contract
 
-- [ ] Ghi outputs vào immutable `runs/<run_id>/` prefixes.
-- [ ] Thêm manifest states: `STAGING`, `PUBLISHED`, `FAILED`.
-- [ ] Validate schema/rows/checksum trước khi publish.
-- [ ] Thêm catalog pointer với generation precondition.
-- [ ] Consumer resolve inputs qua catalog/manifest.
-- [ ] Không dùng directory rename làm atomic publish trên GCS.
+- [x] Viết `cloud_publish.py` với immutable run paths, state manifests và typed validation evidence.
+- [x] Viết optimistic catalog update dùng GCS `if_generation_match`.
+- [x] Viết consumer resolver chỉ chấp nhận manifest `PUBLISHED`.
+- [x] Unit-test failure isolation, valid publish, stale generation conflict và immutable state files.
+- [ ] Chạy GCS contract smoke bằng runtime image mới và lưu output làm bằng chứng.
+- [ ] Tích hợp publisher vào output của Bronze, Silver và PIT jobs.
+- [x] Ghi PIT outputs vào immutable `runs/<run_id>/` prefixes.
+- [x] Thêm manifest states: `STAGING`, `PUBLISHED`, `FAILED`.
+- [x] Validate schema/rows/checksum trước khi publish PIT features.
+- [x] Thêm partition catalog pointer với generation precondition.
+- [x] Consumer resolver đọc qua catalog/manifest.
+- [x] Không dùng directory rename làm atomic publish trên GCS.
 
 ### 4.2. Daily incremental contract
 
-- [ ] Mọi job nhận `processing_date` UTC, `run_id` và version.
+- [x] Chốt lịch chạy mỗi ngày với rolling observation window ba ngày gần nhất.
+- [x] Chốt daily run ghi run prefix mới; không xóa partition active trước validation/publish.
+- [x] Incremental PIT job nhận `processing_date` UTC, `run_id` và version.
 - [ ] Ingest chỉ xử lý raw partition được yêu cầu.
 - [ ] Silver chỉ publish affected date partition.
-- [ ] PIT job chỉ tạo observations mới nhưng đọc đủ history cần thiết.
+- [x] PIT job chỉ tạo observation partitions được yêu cầu nhưng đọc đủ history cần thiết.
 - [ ] Scoring chỉ xử lý batch mới bằng approved model version.
-- [ ] Rerun không tạo duplicate.
+- [x] Rerun cùng `run_id` trả `ALREADY_PUBLISHED`; run mới thay pointer thay vì append duplicate.
 
 ### 4.3. Backfill contract
 
-- [ ] Workflow nhận start/end date, reason và requested_by.
-- [ ] Xác định affected observations/history.
-- [ ] Ghi replacement vào run prefix mới.
-- [ ] Validate trước khi đổi catalog pointer.
-- [ ] Có rollback về manifest cũ.
-- [ ] Chống hai backfill publish chồng phạm vi.
+- [x] Chốt manual backfill nhận khoảng ngày cần thay thế; `end_date` dùng exclusive boundary.
+- [x] Chốt safe replacement: publish run mới rồi đổi partition catalog pointers; không delete-first.
+- [x] Workflow nhận start/end date, reason và requested_by.
+- [x] Xác định affected observations/history.
+- [x] Ghi replacement vào run prefix mới.
+- [x] Validate trước khi đổi catalog pointer.
+- [x] Có rollback CLI về run đã publish trước đó.
+- [x] Chống hai backfill publish chồng phạm vi bằng catalog generation precondition.
 
 ### 4.4. Workflows và Scheduler
 
-- [ ] Tạo Cloud Run Jobs riêng cho ingest, Silver, features và scoring.
-- [ ] Workflow gọi các job đúng thứ tự.
-- [ ] Workflow có success/failure branches và transient retry policy.
-- [ ] Tạo scheduler service account tối thiểu.
-- [ ] Scheduler kích hoạt daily workflow.
-- [ ] Chống duplicate schedule invocation.
+- [x] Tạo incremental feature Cloud Run Job cho phạm vi sản phẩm PIT Tuần 4.
+- [x] Workflow gọi feature job với daily hoặc backfill arguments.
+- [x] Workflow chờ job hoàn thành, propagate failure và có transient retry policy.
+- [x] Khai báo workflow/scheduler service accounts tối thiểu.
+- [x] Khai báo Scheduler kích hoạt daily workflow; mặc định paused trước acceptance.
+- [x] Daily `run_id` xác định theo processing date/version để chống duplicate invocation.
+- [ ] Chạy acceptance thật: GCS smoke, daily, overlapping daily, backfill, rollback và Scheduler.
 
 ## 5. Tuần 5 — Serving, observability và demo
 

@@ -27,3 +27,17 @@ resource "google_service_account" "builder" {
 
   depends_on = [google_project_service.required["iam.googleapis.com"]]
 }
+
+resource "google_service_account" "workflow" {
+  project      = var.project_id
+  account_id   = "pit-workflow-dev"
+  display_name = "PIT Feature Store Workflow Runner"
+  description  = "Executes Cloud Run Jobs with per-run date overrides"
+}
+
+resource "google_service_account" "scheduler" {
+  project      = var.project_id
+  account_id   = "pit-scheduler-dev"
+  display_name = "PIT Feature Store Scheduler Invoker"
+  description  = "Invokes only the PIT daily workflow"
+}

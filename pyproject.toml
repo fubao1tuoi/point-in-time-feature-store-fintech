@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "catboost>=1.2,<2",
     "duckdb>=1.1,<2",
+    "google-cloud-storage>=2.18,<4",
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.2,<3",
     "pyarrow>=16,<20",
@@ -36,6 +37,9 @@ complete-milestone-seven = "pit_feature_store.milestone_seven:main"
 run-hardening-audit = "pit_feature_store.hardening:main"
 demo-future-event-invariance = "pit_feature_store.future_demo:main"
 validate-cloud-config = "pit_feature_store.cloud_configuration:main"
+smoke-cloud-publish = "pit_feature_store.cloud_publish:main"
+run-incremental-features = "pit_feature_store.incremental_features:main"
+rollback-feature-partitions = "pit_feature_store.incremental_features:rollback_main"
 
 [project.optional-dependencies]
 dev = [

@@ -68,3 +68,44 @@ variable "features_image" {
     error_message = "features_image must be pinned by an immutable sha256 digest."
   }
 }
+
+variable "incremental_features_job_name" {
+  description = "Cloud Run Job used by daily rolling and manual backfill workflows."
+  type        = string
+  default     = "pit-features-incremental"
+}
+
+variable "workflow_name" {
+  description = "Daily/backfill feature workflow name."
+  type        = string
+  default     = "pit-daily-pipeline"
+}
+
+variable "scheduler_name" {
+  description = "Daily Cloud Scheduler trigger name."
+  type        = string
+  default     = "pit-daily-trigger"
+}
+
+variable "scheduler_schedule" {
+  description = "UTC cron schedule for the rolling three-day pipeline."
+  type        = string
+  default     = "30 0 * * *"
+}
+
+variable "scheduler_paused" {
+  description = "Keep the automatic trigger paused until manual workflow acceptance passes."
+  type        = bool
+  default     = true
+}
+
+variable "scheduler_processing_date_override" {
+  description = "Optional historical UTC processing date used only for manual Scheduler acceptance with the static dataset."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.scheduler_processing_date_override == null || can(regex("^\\d{4}-\\d{2}-\\d{2}$", var.scheduler_processing_date_override))
+    error_message = "scheduler_processing_date_override must be null or YYYY-MM-DD."
+  }
+}

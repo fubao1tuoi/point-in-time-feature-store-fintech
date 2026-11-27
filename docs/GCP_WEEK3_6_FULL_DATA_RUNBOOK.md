@@ -374,6 +374,24 @@ cơ chế giảm memory chính. Không đặt work root dưới `/app/data` tr�
 FUSE. Retry chỉ được tính là PASS khi job tạo đủ partition, row count/fingerprint reconcile và không
 còn staging/intermediate files.
 
+Kết quả retry ngày 2026-11-27 (giờ địa phương Asia/Bangkok):
+
+```text
+Execution     : pit-features-full-v5mzx
+Status        : 1/1 complete
+Duration      : 9,615.242 giây
+Rows/unique   : 1,097,231 / 1,097,231
+Partitions    : 365
+PIT features  : 20
+Output bytes  : 52,542,943
+Manifest      : status=success
+Result        : PASS
+```
+
+Cloud Run được chốt GO có điều kiện cho daily materialization và backfill quy mô hiện tại. Full
+backfill chỉ nên chạy khi cần vì mất khoảng 2 giờ 40 phút; daily pipeline phải giới hạn observation
+range về đúng ngày xử lý.
+
 ## 10. Quy tắc an toàn
 
 - Không xóa prefix cloud nếu chưa xác nhận đường dẫn tuyệt đối.

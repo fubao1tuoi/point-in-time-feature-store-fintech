@@ -1,0 +1,122 @@
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - mode: $${default(map.get(args, "mode"), "daily")}
+          - processing_date: $${default(map.get(args, "processing_date"), text.substring(time.format(sys.now()), 0, 10))}
+          - requested_by: $${default(map.get(args, "requested_by"), "cloud-scheduler")}
+          - reason: $${default(map.get(args, "reason"), "rolling three-day refresh")}
+          - feature_version: ${feature_version}
+    - choose_mode:
+        switch:
+          - condition: $${mode == "daily"}
+            next: daily_setup
+          - condition: $${mode == "backfill"}
+            next: backfill_setup
+        next: unsupported_mode
+    - daily_setup:
+        assign:
+          - run_id: $${"daily_" + text.replace_all(processing_date, "-", "") + "_v" + string(feature_version)}
+          - job_args:
+              - "--mode"
+              - "daily"
+              - "--processing-date"
+              - $${processing_date}
+              - "--rolling-days"
+              - "3"
+              - "--run-id"
+              - $${run_id}
+              - "--reason"
+              - $${reason}
+              - "--requested-by"
+              - $${requested_by}
+              - "--feature-version"
+              - $${string(feature_version)}
+              - "--source-glob"
+              - "/app/data/silver/transactions/**/*.parquet"
+              - "--mount-root"
+              - "/app/data/published"
+              - "--bucket"
+              - "${bucket_name}"
+              - "--storage-prefix"
+              - "published"
+              - "--primary"
+              - "/app/configs/features/transaction_velocity_v1.yaml"
+              - "--secondary"
+              - "/app/configs/features/transaction_velocity_card_v1.yaml"
+              - "--memory-limit"
+              - "20GB"
+        next: run_job
+    - backfill_setup:
+        assign:
+          - start_date: $${map.get(args, "start_date")}
+          - end_date: $${map.get(args, "end_date")}
+        next: validate_backfill
+    - validate_backfill:
+        switch:
+          - condition: $${start_date == null or end_date == null}
+            next: invalid_backfill
+        next: build_backfill_args
+    - build_backfill_args:
+        assign:
+          - run_id: $${default(map.get(args, "run_id"), "backfill_" + text.replace_all(start_date, "-", "") + "_" + text.replace_all(end_date, "-", "") + "_v" + string(feature_version))}
+          - job_args:
+              - "--mode"
+              - "backfill"
+              - "--start-date"
+              - $${start_date}
+              - "--end-date"
+              - $${end_date}
+              - "--run-id"
+              - $${run_id}
+              - "--reason"
+              - $${reason}
+              - "--requested-by"
+              - $${requested_by}
+              - "--feature-version"
+              - $${string(feature_version)}
+              - "--source-glob"
+              - "/app/data/silver/transactions/**/*.parquet"
+              - "--mount-root"
+              - "/app/data/published"
+              - "--bucket"
+              - "${bucket_name}"
+              - "--storage-prefix"
+              - "published"
+              - "--primary"
+              - "/app/configs/features/transaction_velocity_v1.yaml"
+              - "--secondary"
+              - "/app/configs/features/transaction_velocity_card_v1.yaml"
+              - "--memory-limit"
+              - "20GB"
+        next: run_job
+    - invalid_backfill:
+        raise: "backfill requires start_date and end_date"
+    - unsupported_mode:
+        raise: $${"unsupported mode: " + mode}
+    - run_job:
+        try:
+          call: googleapis.run.v2.projects.locations.jobs.run
+          args:
+            name: "projects/${project_id}/locations/${region}/jobs/${job_name}"
+            body:
+              overrides:
+                containerOverrides:
+                  - name: "pipeline"
+                    args: $${job_args}
+                taskCount: 1
+                timeout: "21600s"
+          result: job_execution
+        retry:
+          predicate: $${http.default_retry_predicate}
+          max_retries: 2
+          backoff:
+            initial_delay: 10
+            max_delay: 60
+            multiplier: 2
+    - finish:
+        return:
+          mode: $${mode}
+          run_id: $${run_id}
+          execution: $${job_execution}
