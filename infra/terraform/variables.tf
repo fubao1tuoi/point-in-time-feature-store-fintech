@@ -30,6 +30,12 @@ variable "data_bucket_name" {
   type        = string
 }
 
+variable "bigquery_dataset_id" {
+  description = "BigQuery dataset for scores and operational evidence."
+  type        = string
+  default     = "pit_feature_store_ops"
+}
+
 variable "cloud_build_source_bucket_name" {
   description = "Existing bucket automatically created by gcloud builds submit."
   type        = string

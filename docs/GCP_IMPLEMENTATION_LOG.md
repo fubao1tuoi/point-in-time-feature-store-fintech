@@ -1111,3 +1111,39 @@ published/predictions/fraud_detection/v1/runs/score_20170113_cloud_b28ff98/
 Đối chiếu prediction cloud với acceptance local theo `TransactionID` cho 4.164 rows cho kết quả
 `0` label mismatch; score delta lớn nhất chỉ `5,551115123125783e-17`, là sai số floating-point không
 có ý nghĩa nghiệp vụ. Điều này chứng minh local/cloud dùng cùng model, feature order và preprocessing.
+
+## 22. Tuần 5 — BigQuery serving và operational evidence
+
+Terraform đã tạo dataset `pit_feature_store_ops` tại `asia-southeast1`, cùng region với GCS bucket.
+Thiết kế cùng location cho phép load Parquet từ GCS trực tiếp, tránh lỗi location mismatch và không
+phải sao chép dữ liệu qua region khác.
+
+Ba bảng native được tạo:
+
+- `daily_scores`: một score cho mỗi transaction/scoring run, partition theo `observation_date`, cluster
+  theo label, model version và scoring run;
+- `scoring_runs`: một audit record cho mỗi execution, partition theo thời gian bắt đầu;
+- `quality_summary`: reconciliation/score range theo observation date và run.
+
+Schema `daily_scores` dùng nullable mode để tương thích metadata của Parquet, nhưng null/uniqueness
+được kiểm soát trước khi publish bằng scoring quality checks và kiểm tra lại trong BigQuery. Cách này
+tránh lỗi load do Parquet luôn khai báo field nullable trong khi vẫn giữ chất lượng logic.
+
+Acceptance Parquet trên GCS được load vào native table. `scoring_runs` và `quality_summary` dùng
+`MERGE`, vì vậy chạy lại cùng `scoring_run_id` không tạo bản ghi trùng. Kết quả query thật:
+
+```text
+observation_date        2017-01-13
+daily_scores rows       4.164
+unique TransactionID    4.164
+predicted fraud         77
+minimum score           0.0059711065
+maximum score           0.9996833997
+null score count        0
+quality status          PASS
+```
+
+Dataset chỉ cấp `roles/bigquery.dataEditor` ở cấp dataset và `roles/bigquery.jobUser` ở project cho
+runtime service account. Serving tables không chứa card, email, device hoặc address; chỉ có transaction
+ID, thời gian, score, decision, model/feature/scoring lineage. Query demo nằm trong
+`docs/sql/demo_daily_scores.sql`. Terraform plan cuối không còn thay đổi.

@@ -33,6 +33,11 @@ output "fraud_scoring_job_id" {
   value       = google_cloud_run_v2_job.fraud_scoring.id
 }
 
+output "bigquery_dataset_id" {
+  description = "BigQuery operations dataset."
+  value       = google_bigquery_dataset.operations.dataset_id
+}
+
 output "daily_workflow_id" {
   description = "Rolling daily/backfill Workflow resource ID."
   value       = google_workflows_workflow.daily_pipeline.id

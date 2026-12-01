@@ -305,10 +305,12 @@ daily/model serving thật; không thuộc acceptance của PIT feature table đ
 
 ### 5.1. BigQuery
 
-- [ ] Tạo dataset cùng location với data bucket.
-- [ ] Tạo bảng daily scores, quality summary và run manifests.
-- [ ] Viết query phục vụ demo.
-- [ ] Không expose raw sensitive columns không cần thiết.
+- [x] Tạo dataset `pit_feature_store_ops` tại `asia-southeast1`, cùng location với data bucket.
+- [x] Tạo bảng partitioned/clustered: `daily_scores`, `quality_summary` và `scoring_runs`.
+- [x] Load acceptance run ngày 13/01/2017: 4.164 rows, 4.164 unique IDs, 77 predicted fraud.
+- [x] Ghi run manifest và quality summary idempotent bằng `MERGE`; quality status `PASS`.
+- [x] Viết `docs/sql/demo_daily_scores.sql` phục vụ demo.
+- [x] Không expose raw card/email/device columns; bảng serving chỉ giữ ID, time, score và lineage.
 
 ### 5.2. Monitoring
 

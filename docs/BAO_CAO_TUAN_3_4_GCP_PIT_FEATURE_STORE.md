@@ -1163,6 +1163,22 @@ Khi so sánh từng `TransactionID` giữa local và cloud, không có predicted
 lệch score lớn nhất chỉ khoảng `5,55 × 10^-17`, tức sai số biểu diễn số thực. Kết quả này xác nhận image
 cloud đang dùng đúng model, preprocessing, PIT feature order và decision threshold như local.
 
+### 9.7. Đưa kết quả scoring vào BigQuery
+
+Dataset `pit_feature_store_ops` đã được tạo tại cùng region `asia-southeast1` với bucket. BigQuery là
+lớp phục vụ truy vấn: GCS tiếp tục giữ Parquet và manifest làm nguồn audit bất biến, còn BigQuery giúp
+lọc theo ngày, tìm transaction rủi ro cao và tổng hợp kết quả nhanh khi demo.
+
+Ba bảng được sử dụng là `daily_scores`, `scoring_runs` và `quality_summary`. Các bảng được partition
+theo ngày để query một ngày không phải scan toàn bộ lịch sử, đồng thời cluster theo các cột thường lọc
+như predicted label, model version và scoring run ID. Runtime service account chỉ có quyền ghi dữ liệu
+trong dataset và chạy BigQuery job.
+
+Acceptance ngày 13/01/2017 đã được load thành công: 4.164 rows, 4.164 transaction duy nhất, 77 cảnh
+báo gian lận, không có score null và toàn bộ score nằm trong `[0, 1]`. Quality record trả `PASS`.
+Serving tables không lưu card, email, address hoặc device; chúng chỉ lưu ID giao dịch, thời gian,
+xác suất, quyết định và lineage cần cho audit. Query demo được lưu trong `docs/sql/demo_daily_scores.sql`.
+
 ### 9.4. Tạo Cloud Run scoring job
 
 Một Cloud Run Job riêng sẽ thực hiện dự báo cho batch mới:
