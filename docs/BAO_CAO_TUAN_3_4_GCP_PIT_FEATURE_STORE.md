@@ -1153,6 +1153,16 @@ mount. Plan được kiểm tra là `1 add, 0 change, 0 destroy`. Job chưa đư
 chưa chứa scoring code; bước vận hành kế tiếp là commit code, build image bằng Git SHA mới, cập nhật
 image digest rồi mới apply và chạy acceptance trên Cloud Run.
 
+Deployment sau đó đã hoàn thành bằng image gắn Git commit `b28ff989...` và immutable digest
+`sha256:628cf0d3...`. Terraform tạo Cloud Run Job `pit-fraud-scoring` mà không destroy tài nguyên nào.
+Execution `pit-fraud-scoring-f5rq4` chạy thành công cho ngày 13/01/2017: 4.164 transaction tạo 4.164
+prediction duy nhất, trong đó 77 prediction vượt threshold. Output gồm Parquet và scoring manifest
+được lưu trong vùng `published/predictions/.../score_20170113_cloud_b28ff98/` trên GCS.
+
+Khi so sánh từng `TransactionID` giữa local và cloud, không có predicted label nào khác nhau; chênh
+lệch score lớn nhất chỉ khoảng `5,55 × 10^-17`, tức sai số biểu diễn số thực. Kết quả này xác nhận image
+cloud đang dùng đúng model, preprocessing, PIT feature order và decision threshold như local.
+
 ### 9.4. Tạo Cloud Run scoring job
 
 Một Cloud Run Job riêng sẽ thực hiện dự báo cho batch mới:

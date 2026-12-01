@@ -1074,3 +1074,40 @@ Plan: 1 to add, 0 to change, 0 to destroy
 Job chưa apply vì image digest hiện tại chưa chứa code `score-fraud`. Theo quy tắc reproducibility,
 phải commit code để có Git SHA mới, build image bằng đúng SHA đó, cập nhật `features_image`, review
 plan lần cuối rồi mới apply và chạy cloud acceptance.
+
+### 21.1. Cloud deployment và acceptance đã hoàn thành
+
+Scoring code được commit tại `b28ff989e04b21c84433e57176858cb950a46e9a`. Cloud Build
+`05c734d8-94bd-41cb-b4d4-7a27cdde50f0` build thành công image cùng tag và tạo immutable digest:
+
+```text
+sha256:628cf0d3e4285dba07873439fae00a0714d7642b51eeb967991c4b5bdef8d73c
+```
+
+Cloud Build đã chạy future-event invariance smoke và kiểm tra container chạy bằng non-root UID/GID.
+Terraform plan sau khi pin digest có `1 add, 2 update in-place, 0 destroy`: tạo job scoring và cập nhật
+hai feature jobs hiện có sang cùng backward-compatible image. Apply thành công, không thay/xóa dữ liệu.
+
+Execution `pit-fraud-scoring-f5rq4` score active partition ngày 13/01/2017 trong 24,47 giây. Model
+inference thực tế bên trong container mất khoảng 9,66 giây. Kết quả:
+
+```text
+input/output rows       4.164 / 4.164
+unique TransactionID    4.164
+predicted fraud         77
+model serving release   models_20261112T035049_3b581318_serving_v2
+feature run             daily_20170114_v1
+prediction SHA-256      12b9f5e9af1fc03ace9d9976bcc82e1c5b3647a6fbc43e959e83d42245fd3497
+```
+
+Output cloud nằm tại:
+
+```text
+published/predictions/fraud_detection/v1/runs/score_20170113_cloud_b28ff98/
+  predictions.parquet
+  scoring_manifest.json
+```
+
+Đối chiếu prediction cloud với acceptance local theo `TransactionID` cho 4.164 rows cho kết quả
+`0` label mismatch; score delta lớn nhất chỉ `5,551115123125783e-17`, là sai số floating-point không
+có ý nghĩa nghiệp vụ. Điều này chứng minh local/cloud dùng cùng model, feature order và preprocessing.

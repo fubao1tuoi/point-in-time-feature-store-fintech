@@ -299,7 +299,9 @@ daily/model serving thật; không thuộc acceptance của PIT feature table đ
 - [x] Đóng gói training preprocessing manifest vào immutable serving release v2 và chuyển active
   model catalog bằng generation precondition.
 - [x] Khai báo Terraform cho Cloud Run scoring job; validate và plan chỉ có `1 add, 0 change, 0 destroy`.
-- [ ] Build image theo Git SHA mới, apply Cloud Run scoring job và chạy cloud acceptance thật.
+- [x] Build image theo Git SHA `b28ff989...`, pin digest `sha256:628cf0d3...` và apply Terraform.
+- [x] Chạy Cloud Run scoring acceptance `pit-fraud-scoring-f5rq4` cho ngày 13/01/2017 thành công.
+- [x] Đối chiếu local/cloud: 4.164 rows, 0 label mismatch, score delta tối đa xấp xỉ `5,55e-17`.
 
 ### 5.1. BigQuery
 
