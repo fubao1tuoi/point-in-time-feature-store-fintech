@@ -218,7 +218,7 @@ BigQuery + Monitoring + demo
 - [x] Viết optimistic catalog update dùng GCS `if_generation_match`.
 - [x] Viết consumer resolver chỉ chấp nhận manifest `PUBLISHED`.
 - [x] Unit-test failure isolation, valid publish, stale generation conflict và immutable state files.
-- [ ] Chạy GCS contract smoke bằng runtime image mới và lưu output làm bằng chứng.
+- [x] Chạy GCS contract smoke; execution `pit-publish-contract-smoke-hsv7h` trả `PASS`.
 - [ ] Tích hợp publisher vào output của Bronze, Silver và PIT jobs.
 - [x] Ghi PIT outputs vào immutable `runs/<run_id>/` prefixes.
 - [x] Thêm manifest states: `STAGING`, `PUBLISHED`, `FAILED`.
@@ -257,9 +257,49 @@ BigQuery + Monitoring + demo
 - [x] Khai báo workflow/scheduler service accounts tối thiểu.
 - [x] Khai báo Scheduler kích hoạt daily workflow; mặc định paused trước acceptance.
 - [x] Daily `run_id` xác định theo processing date/version để chống duplicate invocation.
-- [ ] Chạy acceptance thật: GCS smoke, daily, overlapping daily, backfill, rollback và Scheduler.
+- [x] Chạy acceptance thật: GCS smoke, daily, idempotent rerun, overlapping daily, backfill,
+  rollback và Scheduler đều pass.
+
+### 4.5. Kết luận Tuần 4
+
+- [x] Daily PIT chạy rolling ba ngày theo UTC và chỉ publish sau validation.
+- [x] Rerun cùng ngày không tạo duplicate.
+- [x] Backfill thay partition pointers an toàn và rollback được.
+- [x] Scheduler gọi Workflow, Workflow gọi Cloud Run Job thành công.
+- [x] Scheduler được trả về `PAUSED` vì IEEE-CIS là dữ liệu lịch sử, chưa có daily source thật.
+- [x] Terraform-managed resources khớp cấu hình sau acceptance.
+
+Các mục ingest partition, Silver incremental và scoring daily ở trên là phần mở rộng khi có nguồn
+daily/model serving thật; không thuộc acceptance của PIT feature table đã chốt cho Tuần 4.
 
 ## 5. Tuần 5 — Serving, observability và demo
+
+### 5.0. Model registry
+
+- [x] Audit training dataset v1: 590.540 labeled rows, unique `TransactionID`, 55 model features,
+  không thiếu PIT rows và không còn null model values.
+- [x] Audit SHA-256 của `raw_baseline` và `raw_plus_pit_mvp` theo model manifest.
+- [x] Chọn `raw_plus_pit_mvp` làm active variant; decision threshold lấy trên validation tại
+  target FPR 1% (`0.9069188733809237`).
+- [x] Viết `publish-model-bundle` để validate lineage/checksum và publish immutable model bundle.
+- [x] Unit-test model release hợp lệ, model bị sửa byte và evaluation sai training run.
+- [x] Publish model run `models_20261112T035049_3b581318` lên GCS.
+- [x] Tạo `published/catalog/models/fraud_detection/active.json` với 55-feature contract.
+- [x] Viết model resolver chỉ chấp nhận active catalog trỏ tới PUBLISHED model manifest cùng run,
+  version, variant và 55-feature contract.
+- [x] Viết feature partition resolver chỉ chấp nhận ngày có trong active partition catalog, manifest
+  PUBLISHED, đúng feature version và đủ 20 PIT columns.
+- [x] Unit-test missing date, non-PUBLISHED run, thiếu PIT column và catalog/manifest disagreement.
+- [x] Đối chiếu catalog thật trên GCS: các ngày 11–13/01/2017 đều PUBLISHED, version 1 và đủ 20 PIT
+  columns cho active model.
+- [x] Viết scoring engine resolve model/partition contract, ghép Silver với PIT theo `TransactionID`,
+  tạo đúng 55 model inputs và chạy CatBoost inference.
+- [x] Dùng preprocessing và PIT fill values đã fit trên training period; không fit lại trên batch score.
+- [x] Reconcile row count, unique grain, event time, null, probability range và ghi prediction manifest.
+- [x] Đóng gói training preprocessing manifest vào immutable serving release v2 và chuyển active
+  model catalog bằng generation precondition.
+- [x] Khai báo Terraform cho Cloud Run scoring job; validate và plan chỉ có `1 add, 0 change, 0 destroy`.
+- [ ] Build image theo Git SHA mới, apply Cloud Run scoring job và chạy cloud acceptance thật.
 
 ### 5.1. BigQuery
 

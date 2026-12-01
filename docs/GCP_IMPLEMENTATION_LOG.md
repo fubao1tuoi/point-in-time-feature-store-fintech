@@ -256,7 +256,7 @@ phải chỉ tính partition mới; không chạy lại toàn bộ 365 ngày n�
 - [x] Khai báo incremental feature Cloud Run Job bằng Terraform.
 - [x] Khai báo Workflows điều phối daily/backfill bằng Terraform.
 - [x] Khai báo Cloud Scheduler ở trạng thái paused để acceptance test an toàn.
-- [ ] Chạy GCS smoke, Workflow daily, backfill, rollback và Scheduler acceptance thật trên GCP.
+- [x] Chạy GCS smoke, Workflow daily, backfill, rollback và Scheduler acceptance thật trên GCP.
 
 #### 4.1. Cloud-safe publish contract
 
@@ -824,3 +824,253 @@ Chỉ apply khi đã xác nhận
 ```
 
 Sau Terraform mới tiếp tục cloud-safe publish contract và full-data feasibility spike.
+
+## 17. Tuần 4 — Cloud acceptance evidence
+
+### 17.1. Image và hạ tầng
+
+- Git commit nguồn: `b6ef8ae1a035c1a1582886ae935d1d2c7fd8d2f7`.
+- Runtime image: `sha256:684a25af46a82e0abff90a5445005406adaacf22a8e9157627de694ff46dc5bf`.
+- Local gate trước deploy: `114 passed`, Ruff pass, diff check pass.
+- Workflow: `pit-daily-pipeline`, trạng thái `ACTIVE`.
+- Scheduler: `pit-daily-trigger`, lịch `00:30 UTC`, trả về `PAUSED` sau acceptance.
+
+Lần tạo Workflow đầu tiên phát hiện project chưa có Workflows service agent. Service identity được
+tạo qua Service Usage API và có `roles/workflows.serviceAgent`. YAML parser sau đó phát hiện biểu
+thức `raise` chứa dấu hai chấm chưa được quote; template đã được sửa trước khi deploy lại.
+
+Workflow chạy được job nhưng ban đầu thiếu `run.operations.get` để chờ long-running operation. IAM
+được harden bằng `roles/run.viewer` ở project level, trong khi quyền chạy với overrides vẫn là
+`roles/run.developer` chỉ trên incremental job.
+
+### 17.2. GCS publish-contract smoke
+
+Execution `pit-publish-contract-smoke-hsv7h` trả:
+
+```text
+status                = PASS
+failed_run_visible    = false
+published_run_id      = published-run
+catalog_generation    = 1795751174668710
+```
+
+Evidence giữ tại prefix cô lập `smoke-tests/cloud-publish/d4935d9d2cd547da832603756dc91bca`.
+Run lỗi có `STAGING` và `FAILED` manifests nhưng catalog không trỏ tới nó; run hợp lệ có
+`PUBLISHED` manifest và được consumer resolve.
+
+### 17.3. Daily, idempotency và rolling overlap
+
+Daily run đầu tiên:
+
+```text
+run_id                     = daily_20170110_v1
+observation dates          = 2017-01-07, 08, 09
+rows                       = 11,502
+catalog generation         = 0 → 1795751517287278
+Cloud Run execution        = pit-features-incremental-n5wkt
+```
+
+Workflow lần đầu báo lỗi theo dõi operation do IAM, nhưng Cloud Run phía dưới hoàn tất và publish
+đúng. Sau IAM fix, rerun cùng `run_id` trả `ALREADY_PUBLISHED` mà không tính lại partition, chứng minh
+idempotency.
+
+Run ngày kế tiếp `daily_20170111_v1` tạo ngày 08, 09, 10 với 11,692 rows. Catalog giữ ngày 07 ở run
+cũ, chuyển 08–09 sang run mới và thêm ngày 10. Không có delete-first.
+
+### 17.4. Backfill và rollback
+
+Backfill `[2017-01-08, 2017-01-10)`:
+
+```text
+run_id                     = backfill_20170108_20170110_v1
+rows                       = 7,785
+catalog generation         = 1795752808504371 → 1795753057318375
+```
+
+Rollback execution `pit-feature-rollback-smoke-4hkns` chuyển pointers ngày 08–09 về
+`daily_20170111_v1` bằng expected generation. Generation mới là `1795754391261994`. Output backfill
+vẫn còn nguyên trên GCS để audit; rollback chỉ đổi catalog, không xóa dữ liệu.
+
+### 17.5. Scheduler acceptance
+
+Ngày test `2017-01-10` không còn hợp lệ sau rolling overlap vì các pointers 08–09 đã thuộc run mới
+hơn; immutable precondition trả 412 và ngăn run cũ chiếm lại catalog. Đây là failure an toàn.
+
+Scheduler acceptance được chuyển sang ngày chưa chạy `2017-01-12`. Execution Workflow
+`d0758d74-1262-4778-a4fa-2ba18ce7a96b` kết thúc `SUCCEEDED`, tạo run `daily_20170112_v1`:
+
+```text
+observation dates          = 2017-01-09, 10, 11
+rows                       = 11,351
+catalog generation         = 1795754391261994 → 1795755034269756
+Cloud Run duration         = 1m55.79s
+```
+
+Chuỗi `Scheduler → Workflow → Cloud Run → GCS publish` đã chạy end-to-end. Scheduler được pause lại
+vì dataset IEEE-CIS không có dữ liệu ở ngày hiện tại.
+
+## 18. Tuần 5 — Publish approved model bundle
+
+Model v1 đã được train và đánh giá ở Mốc 7 trên toàn bộ 590.540 transaction có `isFraud`. Phần Kaggle
+test trong offline store không có label nên không tham gia train/evaluation. Audit trước publish xác
+nhận training dataset có unique grain, không thiếu PIT feature row, không còn null trong 55 model
+features và checksum của hai file model khớp model manifest.
+
+Active variant được chọn là `raw_plus_pit_mvp`, gồm 15 raw features, 20 PIT features và 20 missing
+indicators. Decision threshold `0.9069188733809237` lấy từ validation operating point có target FPR
+1%; internal-test ROC-AUC là `0.8290818684`, PR-AUC là `0.2542767708`.
+
+Command `publish-model-bundle` validate các quan hệ trước khi publish:
+
+- model bytes phải khớp SHA-256 trong model manifest;
+- preprocessor phải khớp checksum mà model đã dùng;
+- evaluation report phải thuộc đúng training run;
+- active variant phải có đúng 55 feature names duy nhất;
+- target Recall@FPR phải tồn tại trong validation metrics.
+
+Model được publish theo run bất biến:
+
+```text
+published/models/fraud_detection/v1/runs/models_20261112T035049_3b581318/
+  artifacts/
+    model_bundle/
+    preprocessing/
+    evaluation/
+    lineage/
+  manifests/
+    STAGING.json
+    PUBLISHED.json
+```
+
+Sau khi đủ artifact và PUBLISHED manifest, active catalog mới được tạo tại:
+
+```text
+published/catalog/models/fraud_detection/active.json
+```
+
+Catalog chứa run ID, model object, preprocessing object, feature version, training dataset version,
+55 feature names và decision policy. Đối chiếu sau upload cho thấy model object trên GCS và local cùng
+`41.149.800` bytes. Scoring job tiếp theo phải resolve model qua catalog này, không hard-code đường
+dẫn một file `.cbm` cụ thể.
+
+## 19. Tuần 5 — Resolve active model và feature partitions
+
+Module `serving_resolver.py` được thêm để tạo một scoring resolution plan trước khi đọc Parquet hoặc
+chạy CatBoost. Resolver không tìm folder mới nhất và không nhận đường dẫn model tùy ý. Nó chỉ đọc hai
+nguồn sự thật:
+
+```text
+published/catalog/models/fraud_detection/active.json
+published/catalog/transaction_features/v1/partitions.json
+```
+
+Model resolver đọc active catalog, sau đó đọc ngược PUBLISHED model manifest. Catalog và manifest
+phải khớp run ID, model version, active variant và toàn bộ feature list. Feature list được tách thành
+15 raw, 20 PIT và 20 missing indicators; missing indicator phải có quan hệ một-một với PIT feature.
+
+Feature resolver nhận danh sách observation dates, yêu cầu mỗi ngày tồn tại trong partition catalog,
+đọc đúng manifest mà reference chỉ tới và kiểm tra:
+
+- manifest có state `PUBLISHED`;
+- manifest run ID khớp partition reference;
+- feature version khớp version model yêu cầu;
+- có validation evidence và row count lớn hơn 0;
+- schema chứa đủ 20 PIT columns của active model.
+
+Output là `ScoringResolutionPlan`, chứa model catalog generation, feature catalog generation, ba nhóm
+feature names và danh sách data prefix/run ID/fingerprint của từng partition. Hai generation được
+đóng băng vào plan để scoring/publish phía sau có thể phát hiện catalog thay đổi trong lúc execution.
+
+Tám test của model registry và serving resolver đều pass; Ruff và diff check pass. Đối chiếu thật trên
+GCS cho các ngày 11, 12 và 13/01/2017 cho thấy cả ba trỏ tới `daily_20170114_v1`, state PUBLISHED,
+feature version 1, đủ 20 PIT columns và không có cột bắt buộc bị thiếu.
+
+## 20. Tuần 5 — Xây scoring dataset và chạy CatBoost inference
+
+Module `scoring.py` và entry point `score-fraud` đã được thêm để biến các input mà resolver đã khóa
+thành prediction. Luồng xử lý gồm:
+
+```text
+Silver (15 raw columns)
+        + active PIT partition (20 historical columns)
+        → join một-một theo TransactionID
+        → dùng preprocessor đã fit trên train
+        → tạo 20 PIT missing indicators trước khi điền thiếu
+        → sắp đúng 55 cột theo active model catalog
+        → CatBoost predict_proba
+        → threshold → predicted_label
+        → predictions.parquet + scoring_manifest.json
+```
+
+Silver được dùng vì đây là bảng transaction chuẩn hóa còn giữ các thuộc tính hiện tại của giao dịch
+như số tiền, product, card, address, email và device. PIT feature table chỉ chứa lịch sử trước thời
+điểm giao dịch; nó không thay thế Silver và không lặp lại 15 raw features.
+
+Preprocessing không được fit lại khi score. `TransactionAmt` dùng median đã học từ train; category
+null được đổi thành `__MISSING__`, category chưa gặp đủ trong train đổi thành `__UNKNOWN__`. Với PIT,
+20 cờ `__missing` được tạo từ trạng thái null ban đầu, sau đó count/sum được điền 0 và các feature
+nullable khác dùng median lưu trong training dataset manifest. Nhờ vậy cùng model và cùng input luôn
+cho cùng ma trận 55 cột.
+
+Các quality checks đã triển khai:
+
+- feature partition không được trùng `TransactionID`;
+- số row sau join phải bằng số row PIT được yêu cầu;
+- `prediction_time` của Silver phải bằng event time của PIT row;
+- toàn bộ 55 model inputs không còn null;
+- model phải trả đúng một score cho mỗi transaction;
+- score phải hữu hạn và nằm trong `[0, 1]`;
+- output không chứa `isFraud`, vì scoring thật không biết label tại thời điểm dự báo.
+
+Prediction output gồm transaction/time, `fraud_score`, `predicted_label`, threshold, model version/run,
+feature version/run, scoring run ID và thời điểm score. Manifest lưu catalog generations và SHA-256
+của model, preprocessing, training manifest và prediction Parquet để có thể audit/tái lập.
+
+Bốn test chính kiểm tra happy path 55 cột, time mismatch, sai PIT fill contract và probability ngoài
+miền hợp lệ. Resolver còn có test tương thích UTF-8 BOM vì active catalog từng được PowerShell ghi có
+BOM. Tổng nhóm model registry + resolver + scoring hiện có 14 test pass; Ruff pass.
+
+Acceptance bằng CatBoost thật đã chạy thành công cho active partition `2017-01-13`:
+
+```text
+feature run          daily_20170114_v1
+input/output rows    4,164 / 4,164
+unique IDs           4,164
+positive predictions 77
+threshold            0.9069188733809237
+model SHA-256        a2b4a2f34a2606abce53e961396e66f7cf30058f0206eb838c5e5ecc829cb1d5
+```
+
+Kết quả nằm trong `reports/generated/scoring_acceptance/score_20170113_acceptance/`. Bước kế tiếp là
+đưa training preprocessing manifest vào immutable model release, tạo Cloud Run scoring job và chạy
+acceptance cloud.
+
+## 21. Tuần 5 — Serving release v2 và Cloud Run scoring foundation
+
+Serving release mới `models_20261112T035049_3b581318_serving_v2` đã được publish lên GCS mà không
+ghi đè training/model release cũ. Release mới giữ riêng hai danh tính:
+
+- `run_id`: serving release bất biến đang được dùng;
+- `training_run_id`: training run gốc đã tạo CatBoost model.
+
+Artifact inventory được bổ sung `training/training_dataset_manifest.json`. Đây là nơi lưu 20 PIT fill
+values đã fit trên training period. Active model catalog hiện có đủ ba đường dẫn cần cho inference:
+model `.cbm`, `preprocessor.json` và training dataset manifest. Resolver kiểm tra cả ba object nằm
+trong cùng PUBLISHED release và xuất đường dẫn tương đối cho GCS volume mount.
+
+Quá trình publish thật phát hiện và sửa hai vấn đề tương thích: catalog cũ có UTF-8 BOM do PowerShell
+tạo; thư viện GCS đang dùng không hỗ trợ `checksum="auto"`. Code hiện đọc JSON bằng cách bỏ BOM đầu
+file và dùng MD5 cho transport integrity, trong khi SHA-256 riêng trong manifest vẫn là checksum audit.
+
+Terraform đã khai báo job `pit-fraud-scoring` với 4 CPU, 16 GiB RAM, timeout 1 giờ, không retry và
+runtime service account hiện có. Bucket được mount tại `/app/data`; command mặc định là
+`score-fraud --help` để job không vô tình score sai ngày nếu được bấm chạy mà chưa override arguments.
+Terraform validate pass và plan chỉ có:
+
+```text
+Plan: 1 to add, 0 to change, 0 to destroy
+```
+
+Job chưa apply vì image digest hiện tại chưa chứa code `score-fraud`. Theo quy tắc reproducibility,
+phải commit code để có Git SHA mới, build image bằng đúng SHA đó, cập nhật `features_image`, review
+plan lần cuối rồi mới apply và chạy cloud acceptance.

@@ -75,6 +75,12 @@ variable "incremental_features_job_name" {
   default     = "pit-features-incremental"
 }
 
+variable "scoring_job_name" {
+  description = "Cloud Run Job name for daily fraud scoring."
+  type        = string
+  default     = "pit-fraud-scoring"
+}
+
 variable "workflow_name" {
   description = "Daily/backfill feature workflow name."
   type        = string

@@ -40,6 +40,9 @@ validate-cloud-config = "pit_feature_store.cloud_configuration:main"
 smoke-cloud-publish = "pit_feature_store.cloud_publish:main"
 run-incremental-features = "pit_feature_store.incremental_features:main"
 rollback-feature-partitions = "pit_feature_store.incremental_features:rollback_main"
+publish-model-bundle = "pit_feature_store.model_registry:main"
+resolve-scoring-inputs = "pit_feature_store.serving_resolver:main"
+score-fraud = "pit_feature_store.scoring:main"
 
 [project.optional-dependencies]
 dev = [

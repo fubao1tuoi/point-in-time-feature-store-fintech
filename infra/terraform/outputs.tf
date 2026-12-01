@@ -28,6 +28,11 @@ output "incremental_features_job_id" {
   value       = google_cloud_run_v2_job.incremental_features.id
 }
 
+output "fraud_scoring_job_id" {
+  description = "Cloud Run fraud scoring job resource ID."
+  value       = google_cloud_run_v2_job.fraud_scoring.id
+}
+
 output "daily_workflow_id" {
   description = "Rolling daily/backfill Workflow resource ID."
   value       = google_workflows_workflow.daily_pipeline.id
