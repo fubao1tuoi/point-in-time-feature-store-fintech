@@ -74,3 +74,14 @@ Các contract nghiệp vụ PASS. XOR fingerprint thô khác runtime được gh
 không phải data mismatch; quyết định dựa trên row/grain, feature comparison có tolerance, model SHA và
 prediction comparison.
 
+## 8. End-to-end acceptance cuối
+
+Workflow execution `70d1eeba-3ef0-4026-b96e-842c9b154a75` chạy thành công cho processing date
+15/01/2017. Feature job publish ba ngày 12–14/01; scoring execution `pit-fraud-scoring-gm7vp` tạo
+12.666 scores và 253 positive decisions. BigQuery ghi ba quality rows, cả ba đều `PASS` và có
+`output_rows = unique_transaction_ids`.
+
+Workflow được chạy lại bằng execution `1e6e330e-7a15-4eb9-b761-4001a064ee02`. Cả feature và scoring
+nhận ra immutable run cũ; BigQuery vẫn đúng 12.666 rows thay vì tăng gấp đôi. Đây là bằng chứng
+idempotence của toàn chuỗi, không chỉ của từng script riêng lẻ.
+

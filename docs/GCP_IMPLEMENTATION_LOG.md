@@ -1193,3 +1193,9 @@ backfill và failed-run invisibility.
 Chi phí được chốt trong `CLOUD_COST_REPORT.md`. Với một daily feature job và một scoring job, upper
 bound trước free tier xấp xỉ 1 USD/tháng ở quy mô hiện tại; phần lớn compute/orchestration nằm trong
 free allowances. GCS versioning và backfill dài là hai rủi ro tăng chi phí chính.
+
+Cloud Build `d9342223-cdc2-4af9-88e4-7437c223f80d` PASS và publish image Git SHA `c3c227e` tại digest
+`sha256:e9b9049d...abd75894`. Terraform apply chỉ thêm một IAM binding và update in-place ba jobs cùng
+Workflow; không destroy resource. Daily acceptance workflow `70d1eeba-...` SUCCEEDED, tạo 12.666
+scores/253 positive predictions cho 12–14/01/2017 và ba BigQuery quality rows `PASS`. Retry workflow
+`1e6e330e-...` cũng SUCCEEDED; row count BigQuery không tăng, chứng minh end-to-end idempotence.
