@@ -323,14 +323,14 @@ daily/model serving thật; không thuộc acceptance của PIT feature table đ
 
 ### 5.3. Correctness comparison và demo
 
-- [ ] So sánh raw checksum cloud/local.
-- [ ] So sánh Silver rows/unique IDs.
-- [ ] So sánh PIT feature values và semantic fingerprints.
-- [ ] So sánh training splits, predictions và evaluation metrics.
-- [ ] Demo D → D+1 future invariance.
-- [ ] Demo late-event backfill.
-- [ ] Demo failed run không publish partial output.
-- [ ] Hoàn thiện cloud runbook, cost report và demo script.
+- [x] So sánh raw checksum cloud/local.
+- [x] So sánh Silver rows/unique IDs.
+- [x] So sánh PIT feature values và semantic fingerprints.
+- [x] So sánh training splits, predictions và evaluation metrics.
+- [x] Demo D → D+1 future invariance.
+- [x] Demo late-event backfill.
+- [x] Demo failed run không publish partial output.
+- [x] Hoàn thiện cloud runbook, cost report và demo script.
 
 ## 6. Việc tiếp theo
 

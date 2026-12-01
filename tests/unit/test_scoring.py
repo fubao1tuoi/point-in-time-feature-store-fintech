@@ -6,7 +6,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from pit_feature_store.model_registry import ActiveModelCatalog
-from pit_feature_store.scoring import ScoringError, score_resolved_partitions
+from pit_feature_store.scoring import (
+    ScoringError,
+    resolve_observation_dates,
+    score_resolved_partitions,
+)
 from pit_feature_store.serving_resolver import (
     ResolvedFeaturePartition,
     ScoringResolutionPlan,
@@ -200,3 +204,27 @@ def test_rejects_invalid_probability(tmp_path: Path) -> None:
         assert "outside [0, 1]" in str(exc)
     else:
         raise AssertionError("invalid probabilities must fail scoring")
+
+
+def test_resolve_observation_dates_for_daily_and_backfill() -> None:
+    assert resolve_observation_dates(
+        processing_date="2017-01-15", rolling_days=3
+    ) == ["2017-01-12", "2017-01-13", "2017-01-14"]
+    assert resolve_observation_dates(
+        start_date="2017-01-08", end_date="2017-01-10"
+    ) == ["2017-01-08", "2017-01-09"]
+
+
+def test_resolve_observation_dates_rejects_invalid_ranges() -> None:
+    for arguments in (
+        {},
+        {"processing_date": "2017-01-10", "rolling_days": 0},
+        {"start_date": "2017-01-10", "end_date": "2017-01-10"},
+        {"start_date": "2017-01-10"},
+    ):
+        try:
+            resolve_observation_dates(**arguments)
+        except ScoringError:
+            pass
+        else:
+            raise AssertionError(f"expected invalid date arguments: {arguments}")

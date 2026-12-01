@@ -7,7 +7,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from pit_feature_store.bigquery_serving import publish_scoring_run
 from pit_feature_store.cloud_publish import GCSObjectStore
 from pit_feature_store.serving_resolver import ScoringResolutionPlan, resolve_scoring_inputs
 
@@ -25,6 +26,42 @@ class ScoringError(ValueError):
 
 
 ScoreFunction = Callable[[Any, list[str], list[int]], Any]
+
+
+def resolve_observation_dates(
+    *,
+    explicit_dates: list[str] | None = None,
+    processing_date: str | None = None,
+    rolling_days: int = 3,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> list[str]:
+    """Resolve daily or backfill arguments into sorted observation dates."""
+
+    values = list(explicit_dates or [])
+    if processing_date:
+        if rolling_days < 1:
+            raise ScoringError("rolling_days must be at least one")
+        end = date.fromisoformat(processing_date)
+        values.extend(
+            (end - timedelta(days=offset)).isoformat()
+            for offset in range(rolling_days, 0, -1)
+        )
+    if bool(start_date) != bool(end_date):
+        raise ScoringError("start_date and end_date must be provided together")
+    if start_date and end_date:
+        current = date.fromisoformat(start_date)
+        end = date.fromisoformat(end_date)
+        if current >= end:
+            raise ScoringError("start_date must be earlier than end_date")
+        while current < end:
+            values.append(current.isoformat())
+            current += timedelta(days=1)
+    if not values:
+        raise ScoringError(
+            "provide observation_date, processing_date, or start_date/end_date"
+        )
+    return sorted(set(values))
 
 
 def _quote(value: str) -> str:
@@ -104,7 +141,21 @@ def score_resolved_partitions(
     run_id = scoring_run_id or f"score_{started.strftime('%Y%m%dT%H%M%S')}_{uuid.uuid4().hex[:8]}"
     output_dir = output_root / run_id
     if output_dir.exists():
-        raise ScoringError(f"immutable scoring run already exists: {output_dir}")
+        existing_manifest = output_dir / "scoring_manifest.json"
+        if not existing_manifest.is_file():
+            raise ScoringError(
+                f"incomplete immutable scoring run already exists: {output_dir}"
+            )
+        existing = _load_json(existing_manifest)
+        expected_dates = [partition.observation_date for partition in plan.partitions]
+        if (
+            existing.get("state") != "SUCCESS"
+            or existing.get("scoring_run_id") != run_id
+            or existing.get("observation_dates") != expected_dates
+        ):
+            raise ScoringError(f"conflicting immutable scoring run: {output_dir}")
+        existing["status"] = "ALREADY_PUBLISHED"
+        return existing
 
     model_path = model_path or published_mount_root / plan.model_path
     preprocessing_artifact_path = (
@@ -293,7 +344,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--storage-prefix", default="published")
-    parser.add_argument("--observation-date", action="append", required=True)
+    parser.add_argument("--observation-date", action="append")
+    parser.add_argument("--processing-date")
+    parser.add_argument("--rolling-days", type=int, default=3)
+    parser.add_argument("--start-date")
+    parser.add_argument("--end-date")
     parser.add_argument("--silver-source-glob", required=True)
     parser.add_argument("--published-mount-root", type=Path, required=True)
     parser.add_argument("--model-path", type=Path)
@@ -301,12 +356,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--training-dataset-manifest", type=Path)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--scoring-run-id")
+    parser.add_argument("--bigquery-project")
+    parser.add_argument("--bigquery-dataset")
     args = parser.parse_args(argv)
+    try:
+        observation_dates = resolve_observation_dates(
+            explicit_dates=args.observation_date,
+            processing_date=args.processing_date,
+            rolling_days=args.rolling_days,
+            start_date=args.start_date,
+            end_date=args.end_date,
+        )
+    except (ScoringError, ValueError) as exc:
+        parser.error(str(exc))
     plan = resolve_scoring_inputs(
         GCSObjectStore(args.bucket, args.storage_prefix),
-        observation_dates=args.observation_date,
+        observation_dates=observation_dates,
         storage_prefix=args.storage_prefix,
     )
+    if bool(args.bigquery_project) != bool(args.bigquery_dataset):
+        parser.error("--bigquery-project and --bigquery-dataset must be provided together")
     result = score_resolved_partitions(
         plan=plan,
         silver_source_glob=args.silver_source_glob,
@@ -317,6 +386,19 @@ def main(argv: list[str] | None = None) -> int:
         output_root=args.output_root,
         scoring_run_id=args.scoring_run_id,
     )
+    if args.bigquery_project:
+        prediction_path = Path(result["prediction_object"])
+        mount_base = args.published_mount_root.parent
+        relative_prediction = prediction_path.relative_to(mount_base)
+        manifest_path = prediction_path.parent / "scoring_manifest.json"
+        relative_manifest = manifest_path.relative_to(mount_base)
+        result["bigquery"] = publish_scoring_run(
+            result,
+            project_id=args.bigquery_project,
+            dataset_id=args.bigquery_dataset,
+            prediction_uri=f"gs://{args.bucket}/{relative_prediction.as_posix()}",
+            manifest_uri=f"gs://{args.bucket}/{relative_manifest.as_posix()}",
+        )
     print(json.dumps(result, indent=2))
     return 0
 

@@ -12,26 +12,47 @@ resource "google_cloud_run_v2_job_iam_member" "workflow_incremental_job_develope
   member   = "serviceAccount:${google_service_account.workflow.email}"
 }
 
+resource "google_cloud_run_v2_job_iam_member" "workflow_scoring_job_developer" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_job.fraud_scoring.name
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${google_service_account.workflow.email}"
+}
+
+# Workflows waits for the long-running Cloud Run operation after starting a job.
+# Job-level run.developer allows the override execution, while operations are a
+# project-level resource and require run.operations.get from Cloud Run Viewer.
+resource "google_project_iam_member" "workflow_run_viewer" {
+  project = var.project_id
+  role    = "roles/run.viewer"
+  member  = "serviceAccount:${google_service_account.workflow.email}"
+}
+
 resource "google_workflows_workflow" "daily_pipeline" {
   project         = var.project_id
   name            = var.workflow_name
   region          = var.region
-  description     = "Rolling three-day PIT features and parameterized manual backfill"
+  description     = "PIT features, fraud scoring, BigQuery serving and parameterized backfill"
   service_account = google_service_account.workflow.id
   labels          = local.labels
 
   source_contents = templatefile("${path.module}/workflows/pit_daily_pipeline.yaml.tftpl", {
-    project_id      = var.project_id
-    region          = var.region
-    job_name        = google_cloud_run_v2_job.incremental_features.name
-    bucket_name     = var.data_bucket_name
-    feature_version = 1
+    project_id       = var.project_id
+    region           = var.region
+    job_name         = google_cloud_run_v2_job.incremental_features.name
+    scoring_job_name = google_cloud_run_v2_job.fraud_scoring.name
+    bucket_name      = var.data_bucket_name
+    bigquery_dataset = var.bigquery_dataset_id
+    feature_version  = 1
   })
 
   depends_on = [
     google_project_service.required["workflows.googleapis.com"],
     google_cloud_run_v2_job_iam_member.workflow_incremental_job_developer,
+    google_cloud_run_v2_job_iam_member.workflow_scoring_job_developer,
     google_project_iam_member.workflow_log_writer,
+    google_project_iam_member.workflow_run_viewer,
   ]
 }
 

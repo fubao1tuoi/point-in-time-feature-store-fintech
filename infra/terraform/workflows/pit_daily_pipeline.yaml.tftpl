@@ -18,6 +18,7 @@ main:
     - daily_setup:
         assign:
           - run_id: $${"daily_" + text.replace_all(processing_date, "-", "") + "_v" + string(feature_version)}
+          - scoring_run_id: $${"score_daily_" + text.replace_all(processing_date, "-", "") + "_v" + string(feature_version)}
           - job_args:
               - "--mode"
               - "daily"
@@ -47,6 +48,27 @@ main:
               - "/app/configs/features/transaction_velocity_card_v1.yaml"
               - "--memory-limit"
               - "20GB"
+          - score_args:
+              - "--processing-date"
+              - $${processing_date}
+              - "--rolling-days"
+              - "3"
+              - "--bucket"
+              - "${bucket_name}"
+              - "--storage-prefix"
+              - "published"
+              - "--silver-source-glob"
+              - "/app/data/silver/transactions/**/*.parquet"
+              - "--published-mount-root"
+              - "/app/data/published"
+              - "--output-root"
+              - "/app/data/published/predictions/fraud_detection/v1/runs"
+              - "--scoring-run-id"
+              - $${scoring_run_id}
+              - "--bigquery-project"
+              - "${project_id}"
+              - "--bigquery-dataset"
+              - "${bigquery_dataset}"
         next: run_job
     - backfill_setup:
         assign:
@@ -61,6 +83,7 @@ main:
     - build_backfill_args:
         assign:
           - run_id: $${default(map.get(args, "run_id"), "backfill_" + text.replace_all(start_date, "-", "") + "_" + text.replace_all(end_date, "-", "") + "_v" + string(feature_version))}
+          - scoring_run_id: $${"score_" + run_id}
           - job_args:
               - "--mode"
               - "backfill"
@@ -90,11 +113,32 @@ main:
               - "/app/configs/features/transaction_velocity_card_v1.yaml"
               - "--memory-limit"
               - "20GB"
+          - score_args:
+              - "--start-date"
+              - $${start_date}
+              - "--end-date"
+              - $${end_date}
+              - "--bucket"
+              - "${bucket_name}"
+              - "--storage-prefix"
+              - "published"
+              - "--silver-source-glob"
+              - "/app/data/silver/transactions/**/*.parquet"
+              - "--published-mount-root"
+              - "/app/data/published"
+              - "--output-root"
+              - "/app/data/published/predictions/fraud_detection/v1/runs"
+              - "--scoring-run-id"
+              - $${scoring_run_id}
+              - "--bigquery-project"
+              - "${project_id}"
+              - "--bigquery-dataset"
+              - "${bigquery_dataset}"
         next: run_job
     - invalid_backfill:
         raise: "backfill requires start_date and end_date"
     - unsupported_mode:
-        raise: $${"unsupported mode: " + mode}
+        raise: '$${"unsupported mode: " + mode}'
     - run_job:
         try:
           call: googleapis.run.v2.projects.locations.jobs.run
@@ -115,8 +159,30 @@ main:
             initial_delay: 10
             max_delay: 60
             multiplier: 2
+    - run_scoring:
+        try:
+          call: googleapis.run.v2.projects.locations.jobs.run
+          args:
+            name: "projects/${project_id}/locations/${region}/jobs/${scoring_job_name}"
+            body:
+              overrides:
+                containerOverrides:
+                  - name: "pipeline"
+                    args: $${score_args}
+                taskCount: 1
+                timeout: "3600s"
+          result: scoring_execution
+        retry:
+          predicate: $${http.default_retry_predicate}
+          max_retries: 2
+          backoff:
+            initial_delay: 10
+            max_delay: 60
+            multiplier: 2
     - finish:
         return:
           mode: $${mode}
           run_id: $${run_id}
-          execution: $${job_execution}
+          feature_execution: $${job_execution}
+          scoring_run_id: $${scoring_run_id}
+          scoring_execution: $${scoring_execution}

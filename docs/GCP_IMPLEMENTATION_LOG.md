@@ -1173,3 +1173,23 @@ Khi volume tăng, sẽ loại debug logs nhưng vẫn giữ ERROR, run summary v
 Monitoring API tự bổ sung `name`, `etag` và `targetAxis` vào dashboard JSON. Terraform lifecycle bỏ qua
 canonical fields này sau khi dashboard đã được review/apply để tránh perpetual diff không có thay đổi
 nghiệp vụ.
+## 5.4. End-to-end scoring workflow và final evidence — 02/12/2026
+
+Daily/backfill Workflow được mở rộng từ feature-only thành chuỗi tuần tự: incremental PIT features →
+CatBoost scoring → immutable prediction trên GCS → BigQuery serving/quality summary. Workflow chỉ gọi
+scoring sau khi feature job hoàn tất thành công. Workflow service account được cấp `run.developer` đúng
+trên scoring job; runtime service account đã có BigQuery Job User và dataset Data Editor.
+
+Scoring CLI nhận cùng time contract với feature pipeline: daily dùng `processing_date` và ba ngày
+`[D-3,D)`; backfill dùng `[start_date,end_date)`. Run ID cố định theo processing date giúp retry nhận ra
+output đã publish. BigQuery publisher kiểm tra `scoring_run_id`, chỉ load Parquet khi chưa tồn tại và dùng
+`MERGE` cho run/quality metadata, nên retry không nhân bản dữ liệu.
+
+Bằng chứng correctness được tổng hợp tại `CLOUD_CORRECTNESS_REPORT.md`: raw SHA-256 khớp, Silver
+row/grain khớp, PIT feature ngày 13/01/2017 khớp ở tolerance `1e-9`, model SHA/metrics giữ nguyên và
+local-cloud prediction có 0 label mismatch. Edge-case evidence gồm future invariance, late-event
+backfill và failed-run invisibility.
+
+Chi phí được chốt trong `CLOUD_COST_REPORT.md`. Với một daily feature job và một scoring job, upper
+bound trước free tier xấp xỉ 1 USD/tháng ở quy mô hiện tại; phần lớn compute/orchestration nằm trong
+free allowances. GCS versioning và backfill dài là hai rủi ro tăng chi phí chính.
