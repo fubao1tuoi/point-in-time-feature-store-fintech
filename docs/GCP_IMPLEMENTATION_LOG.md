@@ -1147,3 +1147,29 @@ Dataset chỉ cấp `roles/bigquery.dataEditor` ở cấp dataset và `roles/big
 runtime service account. Serving tables không chứa card, email, device hoặc address; chỉ có transaction
 ID, thời gian, score, decision, model/feature/scoring lineage. Query demo nằm trong
 `docs/sql/demo_daily_scores.sql`. Terraform plan cuối không còn thay đổi.
+
+## 23. Tuần 5 — Cloud Monitoring và alerting
+
+Dashboard `PIT Feature Store — Cloud Run Operations` đã được tạo với các biểu đồ: execution hoàn tất
+theo success/failure, execution đang chạy, P99 memory utilization, billable container time, task
+attempt/retry và missing active partition. Rows/freshness được lưu trong BigQuery `quality_summary`;
+dashboard có chỉ dẫn tới query demo thay vì sao chép cùng metric sang hai hệ thống.
+
+Ba log-based counter metrics được tạo từ Cloud Run Job logs:
+
+- `pit_pipeline_failures`: mọi ERROR của các job tên `pit-*`;
+- `pit_missing_partitions`: resolver báo thiếu partition cần score;
+- `pit_oom_failures`: platform hoặc application báo memory exhaustion.
+
+Bốn alert policies đang enabled: pipeline error, missing partition, OOM và P99 memory trên 90% liên
+tục năm phút. Tất cả gửi tới email notification channel của project owner. Read-back từ GCP xác nhận
+ba metric, bốn policy và dashboard đều tồn tại/enabled. Alert delivery không được thử bằng cách cố ý
+làm hỏng job; acceptance ở đây là Terraform/API contract và resource read-back.
+
+Cloud Logging `_Default` bucket đang giữ log 30 ngày. Chưa tạo exclusion vì project dev có số job và
+log volume nhỏ; exclusion lúc này có thể làm mất bằng chứng acceptance nhiều hơn số tiền tiết kiệm.
+Khi volume tăng, sẽ loại debug logs nhưng vẫn giữ ERROR, run summary và audit evidence.
+
+Monitoring API tự bổ sung `name`, `etag` và `targetAxis` vào dashboard JSON. Terraform lifecycle bỏ qua
+canonical fields này sau khi dashboard đã được review/apply để tránh perpetual diff không có thay đổi
+nghiệp vụ.

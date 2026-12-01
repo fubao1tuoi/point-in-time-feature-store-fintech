@@ -38,6 +38,11 @@ output "bigquery_dataset_id" {
   value       = google_bigquery_dataset.operations.dataset_id
 }
 
+output "monitoring_dashboard_id" {
+  description = "Cloud Monitoring dashboard resource ID."
+  value       = google_monitoring_dashboard.pipeline.id
+}
+
 output "daily_workflow_id" {
   description = "Rolling daily/backfill Workflow resource ID."
   value       = google_workflows_workflow.daily_pipeline.id

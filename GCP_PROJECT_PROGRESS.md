@@ -314,11 +314,12 @@ daily/model serving thật; không thuộc acceptance của PIT feature table đ
 
 ### 5.2. Monitoring
 
-- [ ] Dashboard cho success/failure, runtime, rows, freshness, memory và retry.
-- [ ] Alert workflow/job failure.
-- [ ] Alert missing partition hoặc data-quality failure.
-- [ ] Alert OOM/runtime threshold.
-- [ ] Chốt log retention/exclusion để kiểm soát chi phí.
+- [x] Tạo dashboard cho execution result, running jobs, billable runtime, memory, retry và missing
+  partitions; link rows/freshness sang BigQuery quality summary.
+- [x] Tạo email notification channel và alert Cloud Run ERROR.
+- [x] Tạo log-based metric/alert khi thiếu active partition.
+- [x] Tạo OOM log alert và P99 memory >90% trong 5 phút.
+- [x] Chốt `_Default` log retention 30 ngày; chưa thêm exclusion vì dev log volume hiện nhỏ.
 
 ### 5.3. Correctness comparison và demo
 

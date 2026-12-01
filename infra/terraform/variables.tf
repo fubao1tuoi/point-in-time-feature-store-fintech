@@ -36,6 +36,12 @@ variable "bigquery_dataset_id" {
   default     = "pit_feature_store_ops"
 }
 
+variable "monitoring_alert_email" {
+  description = "Email notification target for pipeline alerts; empty disables email delivery."
+  type        = string
+  default     = ""
+}
+
 variable "cloud_build_source_bucket_name" {
   description = "Existing bucket automatically created by gcloud builds submit."
   type        = string

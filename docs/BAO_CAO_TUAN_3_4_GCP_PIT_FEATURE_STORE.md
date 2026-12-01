@@ -1179,6 +1179,17 @@ báo gian lận, không có score null và toàn bộ score nằm trong `[0, 1]`
 Serving tables không lưu card, email, address hoặc device; chúng chỉ lưu ID giao dịch, thời gian,
 xác suất, quyết định và lineage cần cho audit. Query demo được lưu trong `docs/sql/demo_daily_scores.sql`.
 
+### 9.8. Theo dõi vận hành và cảnh báo
+
+Cloud Monitoring dashboard đã tổng hợp trạng thái Cloud Run Jobs: số execution thành công/thất bại,
+job đang chạy, thời gian container tính phí, mức sử dụng RAM P99, số lần task attempt/retry và lỗi thiếu
+partition. Row count và freshness nằm trong BigQuery `quality_summary`, vì đây là bằng chứng dữ liệu
+chính xác theo từng scoring run chứ không chỉ là metric hạ tầng.
+
+Hệ thống có bốn cảnh báo: job ghi ERROR, resolver thiếu partition, container hết RAM và RAM P99 vượt
+90% liên tục năm phút. Alert được nối với email của project owner. Log mặc định được giữ 30 ngày; hiện
+chưa loại log vì volume dev nhỏ và các log này còn cần cho demo/audit.
+
 ### 9.4. Tạo Cloud Run scoring job
 
 Một Cloud Run Job riêng sẽ thực hiện dự báo cho batch mới:
