@@ -152,7 +152,18 @@ IEEE-CIS là dữ liệu lịch sử, không có transaction ở ngày hiện t�
 
 ```hcl
 scheduler_paused                    = true
-scheduler_processing_date_override = "2017-01-10"
+scheduler_processing_date_override = "2017-01-12"
 ```
 
 Khi có nguồn dữ liệu daily thật, bỏ override (`null`) rồi mới unpause Scheduler.
+
+## 8. Acceptance result ngày 27/11/2026
+
+- GCS publish smoke: pass; failed run invisible.
+- Daily `2017-01-10`: publish 07–09, 11.502 rows.
+- Idempotent rerun: `ALREADY_PUBLISHED`.
+- Daily `2017-01-11`: rolling overlap 08–10, 11.692 rows.
+- Backfill 08–09: publish 7.785 rows; catalog pointers thay an toàn.
+- Rollback 08–09: pointers quay về `daily_20170111_v1`; backfill data vẫn được giữ.
+- Scheduler `2017-01-12`: Workflow `SUCCEEDED`, publish 09–11, 11.351 rows.
+- Scheduler cuối cùng: `PAUSED`.

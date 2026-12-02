@@ -97,6 +97,7 @@ infra/terraform/crash.*.log
 # Build and packaging
 build/
 dist/
+data/tmp/
 *.egg-info/
 
 # Test and benchmark outputs
