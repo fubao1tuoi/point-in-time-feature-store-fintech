@@ -1199,3 +1199,13 @@ Cloud Build `d9342223-cdc2-4af9-88e4-7437c223f80d` PASS và publish image Git SH
 Workflow; không destroy resource. Daily acceptance workflow `70d1eeba-...` SUCCEEDED, tạo 12.666
 scores/253 positive predictions cho 12–14/01/2017 và ba BigQuery quality rows `PASS`. Retry workflow
 `1e6e330e-...` cũng SUCCEEDED; row count BigQuery không tăng, chứng minh end-to-end idempotence.
+
+## 5.5. Active scoring partitions
+
+Immutable `daily_scores` cố ý giữ cả daily và backfill history. Để consumer không phải tự chọn
+`scoring_run_id`, serving layer bổ sung `active_score_partitions`, một pointer duy nhất cho mỗi
+`observation_date`, và view `active_daily_scores` chỉ join các rows thuộc pointer đang active.
+
+Pointer chỉ được cập nhật sau khi scoring output đã được load, run metadata đã được ghi, và số quality
+rows `PASS` bằng đúng số observation dates trong manifest. Nếu thiếu một ngày hoặc có quality `FAIL`,
+publisher dừng trước activation; lịch sử cũ vẫn còn và consumer tiếp tục nhìn active run trước đó.

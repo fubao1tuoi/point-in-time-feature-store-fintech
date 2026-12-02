@@ -99,6 +99,49 @@ resource "google_bigquery_table" "quality_summary" {
   ])
 }
 
+resource "google_bigquery_table" "active_score_partitions" {
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.operations.dataset_id
+  table_id            = "active_score_partitions"
+  description         = "One active scoring run pointer per observation date."
+  deletion_protection = true
+
+  schema = jsonencode([
+    { name = "observation_date", type = "DATE", mode = "REQUIRED" },
+    { name = "active_scoring_run_id", type = "STRING", mode = "REQUIRED" },
+    { name = "feature_run_id", type = "STRING", mode = "REQUIRED" },
+    { name = "model_run_id", type = "STRING", mode = "REQUIRED" },
+    { name = "model_version", type = "INT64", mode = "REQUIRED" },
+    { name = "feature_version", type = "INT64", mode = "REQUIRED" },
+    { name = "activated_at_utc", type = "TIMESTAMP", mode = "REQUIRED" },
+    { name = "activation_reason", type = "STRING", mode = "REQUIRED" },
+  ])
+}
+
+resource "google_bigquery_table" "active_daily_scores" {
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.operations.dataset_id
+  table_id            = "active_daily_scores"
+  description         = "Consumer view exposing only the active scoring run for each date."
+  deletion_protection = true
+
+  view {
+    use_legacy_sql = false
+    query          = <<-SQL
+      SELECT scores.*
+      FROM `${var.project_id}.${var.bigquery_dataset_id}.daily_scores` AS scores
+      JOIN `${var.project_id}.${var.bigquery_dataset_id}.active_score_partitions` AS active
+        ON scores.observation_date = active.observation_date
+       AND scores.scoring_run_id = active.active_scoring_run_id
+    SQL
+  }
+
+  depends_on = [
+    google_bigquery_table.daily_scores,
+    google_bigquery_table.active_score_partitions,
+  ]
+}
+
 resource "google_bigquery_dataset_iam_member" "runner_data_editor" {
   project    = var.project_id
   dataset_id = google_bigquery_dataset.operations.dataset_id

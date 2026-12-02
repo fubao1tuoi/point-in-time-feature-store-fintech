@@ -16,6 +16,17 @@ def _identifier(value: str) -> str:
     return value
 
 
+def _assert_quality_passed(
+    *, expected_date_count: int, quality_row_count: int, passed_date_count: int
+) -> None:
+    if quality_row_count != expected_date_count or passed_date_count != expected_date_count:
+        raise BigQueryServingError(
+            "refusing to activate scoring run because quality checks did not pass "
+            f"for every date: expected={expected_date_count}, "
+            f"quality_rows={quality_row_count}, passed={passed_date_count}"
+        )
+
+
 def publish_scoring_run(
     manifest: dict[str, Any],
     *,
@@ -24,7 +35,7 @@ def publish_scoring_run(
     prediction_uri: str,
     manifest_uri: str,
 ) -> dict[str, Any]:
-    """Load predictions once, then MERGE run and quality evidence."""
+    """Publish a scoring run and activate each date only after quality passes."""
 
     from google.cloud import bigquery
 
@@ -121,4 +132,61 @@ def publish_scoring_run(
             ]
         ),
     ).result()
-    return {"status": status, "scoring_run_id": run_id, "rows": int(manifest["row_count"])}
+
+    quality_result = list(
+        client.query(
+            f"""
+            SELECT COUNT(*) AS quality_rows, COUNTIF(status='PASS') AS passed_dates
+            FROM `{project}.{dataset}.quality_summary`
+            WHERE scoring_run_id=@run_id
+            """,
+            job_config=bigquery.QueryJobConfig(query_parameters=parameters),
+        ).result()
+    )[0]
+    _assert_quality_passed(
+        expected_date_count=len(dates),
+        quality_row_count=int(quality_result.quality_rows),
+        passed_date_count=int(quality_result.passed_dates),
+    )
+
+    active_sql = f"""
+    MERGE `{project}.{dataset}.active_score_partitions` T
+    USING (
+      SELECT observation_date, @run_id AS active_scoring_run_id,
+        ANY_VALUE(feature_run_id) AS feature_run_id,
+        @model_run_id AS model_run_id, @model_version AS model_version,
+        @feature_version AS feature_version, CURRENT_TIMESTAMP() AS activated_at_utc,
+        'successful scoring run with all quality checks PASS' AS activation_reason
+      FROM `{table}`
+      WHERE scoring_run_id=@run_id
+      GROUP BY observation_date
+    ) S
+    ON T.observation_date=S.observation_date
+    WHEN MATCHED THEN UPDATE SET
+      active_scoring_run_id=S.active_scoring_run_id,
+      feature_run_id=S.feature_run_id,
+      model_run_id=S.model_run_id,
+      model_version=S.model_version,
+      feature_version=S.feature_version,
+      activated_at_utc=S.activated_at_utc,
+      activation_reason=S.activation_reason
+    WHEN NOT MATCHED THEN INSERT ROW
+    """
+    active_parameters = [
+        bigquery.ScalarQueryParameter("run_id", "STRING", run_id),
+        bigquery.ScalarQueryParameter("model_run_id", "STRING", manifest["model_run_id"]),
+        bigquery.ScalarQueryParameter("model_version", "INT64", manifest["model_version"]),
+        bigquery.ScalarQueryParameter(
+            "feature_version", "INT64", manifest["feature_table_version"]
+        ),
+    ]
+    client.query(
+        active_sql,
+        job_config=bigquery.QueryJobConfig(query_parameters=active_parameters),
+    ).result()
+    return {
+        "status": status,
+        "scoring_run_id": run_id,
+        "rows": int(manifest["row_count"]),
+        "active_partition_dates": sorted(dates),
+    }
