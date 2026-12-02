@@ -311,9 +311,9 @@ daily/model serving thật; không thuộc acceptance của PIT feature table đ
 - [x] Ghi run manifest và quality summary idempotent bằng `MERGE`; quality status `PASS`.
 - [x] Viết `docs/sql/demo_daily_scores.sql` phục vụ demo.
 - [x] Không expose raw card/email/device columns; bảng serving chỉ giữ ID, time, score và lineage.
-- [ ] Tạo `active_score_partitions` để mỗi observation date chỉ có một scoring run active.
-- [ ] Tạo consumer view `active_daily_scores` loại bỏ daily/backfill duplicates khỏi serving query.
-- [ ] Chỉ chuyển active pointer sau khi tất cả quality checks của scoring run đều `PASS`.
+- [x] Tạo `active_score_partitions` để mỗi observation date chỉ có một scoring run active.
+- [x] Tạo consumer view `active_daily_scores` loại bỏ daily/backfill duplicates khỏi serving query.
+- [x] Chỉ chuyển active pointer sau khi tất cả quality checks của scoring run đều `PASS`.
 
 ### 5.2. Monitoring
 

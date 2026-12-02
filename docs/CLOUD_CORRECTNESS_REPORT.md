@@ -85,3 +85,18 @@ Workflow được chạy lại bằng execution `1e6e330e-7a15-4eb9-b761-4001a06
 nhận ra immutable run cũ; BigQuery vẫn đúng 12.666 rows thay vì tăng gấp đôi. Đây là bằng chứng
 idempotence của toàn chuỗi, không chỉ của từng script riêng lẻ.
 
+## 9. Một kết quả scoring active cho mỗi ngày
+
+Bảng `daily_scores` là bảng lịch sử bất biến nên có thể chứa cả kết quả daily và backfill cho cùng một
+ngày. Đây là chủ ý để audit và so sánh các lần chạy, nhưng không phù hợp để ứng dụng đọc trực tiếp vì có
+thể trả về nhiều score cho cùng một `TransactionID`.
+
+Serving layer vì vậy có bảng `active_score_partitions`: mỗi `observation_date` chỉ trỏ tới một
+`scoring_run_id` đang được sử dụng. View `active_daily_scores` join bảng lịch sử với pointer này, nên
+consumer luôn nhận đúng một phiên bản hiện hành trong khi các phiên bản cũ vẫn được giữ lại.
+
+Pointer chỉ được chuyển sau khi đủ quality row cho toàn bộ ngày của run và tất cả đều `PASS`. Acceptance
+backfill `fe682f12-6656-4bcf-aa40-5328f42ca39f` đã chuyển ngày 13–14/01/2017 sang
+`score_backfill_20170113_20170115_demo_v2`. Hai ngày 12 và 15 vẫn trỏ tới daily runs tương ứng. Kết quả
+cuối: 4 active dates, 17.112 rows, 17.112 unique `TransactionID`, duplicate count bằng 0.
+

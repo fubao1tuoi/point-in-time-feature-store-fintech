@@ -1209,3 +1209,22 @@ Immutable `daily_scores` cố ý giữ cả daily và backfill history. Để co
 Pointer chỉ được cập nhật sau khi scoring output đã được load, run metadata đã được ghi, và số quality
 rows `PASS` bằng đúng số observation dates trong manifest. Nếu thiếu một ngày hoặc có quality `FAIL`,
 publisher dừng trước activation; lịch sử cũ vẫn còn và consumer tiếp tục nhìn active run trước đó.
+
+Tính năng được triển khai bằng image theo Git commit `05501b6d6d6ced009be201f7a33305f1064be85d`,
+Cloud Build `5680bf69-1691-4253-a76c-ab40859f4691`, digest
+`sha256:a67fb4e2508a688b1082f55651dfb0bb8e4179921454313bddbac7a133650164`.
+Terraform tạo bảng pointer và view, cập nhật ba Cloud Run Jobs tại chỗ, không destroy tài nguyên; Scheduler
+được chuẩn hóa về múi giờ UTC. Plan kiểm tra sau acceptance trả về `No changes`.
+
+Backfill acceptance workflow `fe682f12-6656-4bcf-aa40-5328f42ca39f` chạy thành công. Bốn ngày đang
+được phục vụ có mapping như sau:
+
+| Observation date | Active scoring run |
+|---|---|
+| 2017-01-12 | `score_daily_20170115_v1` |
+| 2017-01-13 | `score_backfill_20170113_20170115_demo_v2` |
+| 2017-01-14 | `score_backfill_20170113_20170115_demo_v2` |
+| 2017-01-15 | `score_daily_20170116_v1` |
+
+View `active_daily_scores` có 17.112 rows, 17.112 `TransactionID` duy nhất và không có duplicate.
+`daily_scores` vẫn giữ toàn bộ daily/backfill history để audit; consumer bình thường chỉ đọc view active.
